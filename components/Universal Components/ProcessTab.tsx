@@ -12,6 +12,8 @@ import AdminMenu from "../Admin Components/Edit&Delete";
 import StepItem from "./ProcessSteps";
 
 interface Props {
+  canManageProcedure: boolean;
+
   procedure: any;
   setProcedure: (p: any) => void;
 
@@ -41,6 +43,7 @@ interface Props {
 }
 
 export default function ProcessTab({
+  canManageProcedure,
   procedure,
   setProcedure,
   steps,
@@ -161,7 +164,7 @@ export default function ProcessTab({
       {/* MENU */}
       {/* ========================= */}
 
-      {isAdmin && (
+      {canManageProcedure && (
         <View style={styles.menuContainer}>
           <TouchableOpacity
             onPress={() => setShowMenu(!showMenu)}

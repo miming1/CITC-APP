@@ -46,6 +46,7 @@ export default function RootLayout() {
          <Stack.Screen name="SearchResults" />
          <Stack.Screen name="ActiveRequests" />
          <Stack.Screen name="SubmissionHistory" />
+         <Stack.Screen name="manage-accounts" />
          <Stack.Screen name="Notifications" />
 
         </Stack>

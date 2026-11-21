@@ -134,7 +134,7 @@ export default function LoginScreen() {
       setMessage({ type: "success", text: "Logging you in..." });
 
       const result = await loginUser(idNumber, password);
-      const roleId = (result as any).role_id;
+      const roleId = Number((result as any).role_id);
 
       if (result.success) {
         // Store the logged-in user once — every screen reads from context now.
@@ -143,7 +143,7 @@ export default function LoginScreen() {
         setMessage({ type: "success", text: "Login successful!" });
         setTimeout(() => {
           setMessage(null);
-          if (roleId === 2) {
+          if (roleId !== 1) {
             router.replace("/AdminDashboard");
           } else {
             router.replace("/UserDashboard");

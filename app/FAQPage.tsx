@@ -47,6 +47,11 @@ export default function FAQScreen() {
     Number(roleId) === 2 ||
     admin_mode === "true";
 
+  console.log("FAQ Params:", {
+  roleId,
+  admin_mode,
+});
+
   const [search, setSearch] = useState("");
   const [faqs, setFaqs] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -55,6 +60,7 @@ export default function FAQScreen() {
   const [showFAQModal, setShowFAQModal] = useState(false);
   const [showAuthModal,setShowAuthModal] = useState(false);
   const [pendingFAQ,setPendingFAQ] = useState<FAQ | null>(null);
+  const [canAddFaq, setCanAddFaq] = useState(false);
   const router = useRouter();
 
   const loadFAQs = async () => {
@@ -62,6 +68,12 @@ export default function FAQScreen() {
       setLoading(true); setError(null);
       const data = await fetchFAQs(categoryId ?? undefined);
       setFaqs(Array.isArray(data) ? data : []);
+      if (categoryId) {
+        const cats = await fetchFAQCategories();
+        setCanAddFaq(
+          !!cats.find((c: any) => String(c.category_id) === String(categoryId))?.can_edit
+        );
+      }
     } catch { setError("Could not load FAQs."); setFaqs([]); }
     finally { setLoading(false); }
   };
@@ -139,7 +151,9 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={true}>
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
-          <SearchBar placeholder="Search frequently asked questions..." onChangeText={setSearch} />
+          <View style={styles.searchBarWrap}>
+            <SearchBar placeholder="Search frequently asked questions..." onChangeText={setSearch} />
+          </View>
           <Text style={[styles.sectionTitle, { color: textPri }]}>Frequently Asked Questions</Text>
 
           {loading && (
@@ -193,7 +207,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
           {!loading && !error && categoryId && (
             <View style={styles.cardList}>
               {filtered.map((item) => (
-                <FAQCard key={item.id} question={item.question} answer={item.answer} />
+                <FAQCard key={item.faq_id} question={item.question} answer={item.answer} />
               ))}
               {filtered.length === 0 && (
                 <Text style={[styles.empty, { color: textSec }]}>No FAQs found.</Text>
@@ -210,7 +224,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
         - Admin, inside a category -> Add FAQ
       */}
       {isAdmin ? (
-        categoryId ? (
+        categoryId && canAddFaq ? (
           <FloatingButtons
             isAdmin
             adminIcon="add"
@@ -238,7 +252,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
         onSuccess={async () => {
 
           if (!pendingFAQ)
-            return;
+            return true;
 
 
           await handleCreateFAQ(
@@ -250,6 +264,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
           setShowAuthModal(false);
           setPendingFAQ(null);
 
+          return true;
         }}
       />
     </SafeAreaView>
@@ -258,9 +273,10 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  scroll: { paddingHorizontal: 16, paddingBottom: 160 },
+  scroll: { paddingBottom: 160 },
 
-  container: { width: "100%", marginTop: 20 },
+  container: { width: "100%", marginTop: 20, paddingHorizontal: 16 },
+  searchBarWrap: { marginBottom: 8 },
   desktopContainer: { width: "95%", maxWidth: 1600, alignSelf: "center" },
 
   sectionTitle: { fontSize: 20, fontWeight: "700", marginBottom: 5, marginTop: 20 },

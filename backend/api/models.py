@@ -94,19 +94,27 @@ class Users(models.Model):
 
     role = models.ForeignKey(
         Roles,
-        on_delete=models.PROTECT,
+        on_delete=models.DO_NOTHING,
         blank=True,
         null=True,
     )
 
     office = models.ForeignKey(
         Offices,
-        on_delete=models.PROTECT,
+        on_delete=models.DO_NOTHING,
         blank=True,
         null=True,
     )
+    
+    created_by = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_accounts",
+    )
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(blank=True, null=True)
 
     auth_user = models.OneToOneField(
         User,
@@ -117,11 +125,13 @@ class Users(models.Model):
         related_name="profile",
     )
 
-    student_name = models.TextField(blank=True, null=True)
+    first_name = models.TextField(blank=False, null=False, default="(no first name yet)")
+    last_name = models.TextField(blank=False, null=False, default="(no last name yet)")
     year_level = models.SmallIntegerField(blank=True, null=True)
     program = models.TextField(blank=True, null=True)
 
     class Meta:
+        managed = True
         db_table = "users"
 
 
@@ -236,7 +246,8 @@ class OtpTokens(models.Model):
 class ProcedureDocuments(models.Model):
     pk = models.CompositePrimaryKey(
         'procedure_id',
-        'document_id'
+        'document_id',
+        'office_id'
     )
 
     procedure = models.ForeignKey(
@@ -256,9 +267,9 @@ class ProcedureDocuments(models.Model):
 
     office = models.ForeignKey(
         Offices,
-        on_delete=models.SET_NULL,
-        blank=True,
-        null=True
+        on_delete=models.PROTECT,
+        blank=False,
+        null=False
     )
 
     class Meta:
@@ -304,6 +315,11 @@ class ProcedureSteps(models.Model):
 
 
 class RequestDocuments(models.Model):
+    is_followed_up = models.BooleanField(default=False)
+    followed_up_at = models.DateTimeField(blank=True, null=True)
+    follow_up_deadline = models.DateTimeField(blank=True, null=True)
+    history_at = models.DateTimeField(blank=True, null=True)
+
     req_doc_id = models.AutoField(primary_key=True)
 
     request = models.ForeignKey(
