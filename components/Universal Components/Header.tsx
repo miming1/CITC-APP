@@ -17,6 +17,7 @@ import {
 import { ENDPOINTS } from "@/constants/api";
 import { Colors } from "@/constants/theme";
 import { getToken } from "@/lib/auth";
+import { useMe } from "@/lib/roles";
 
 interface HeaderProps {
   title: string;
@@ -141,16 +142,16 @@ export default function Header({
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
 
-  const isAdmin =
-    Number(roleId) === 2 ||
-    adminMode === "true";
+  // Ask the app who is actually logged in, instead of trusting whatever
+  // props the previous page happened to pass. Any staff-side role (2..6)
+  // gets the admin menu. Props are only a fallback while the profile loads.
+  const me = useMe();
+  const myRole: number | undefined = me?.role_id;
 
-    console.log("HEADER", {
-  title,
-  roleId,
-  adminMode,
-  isAdmin,
-});
+  const isAdmin =
+    myRole !== undefined
+      ? myRole >= 2
+      : Number(roleId) >= 2 || adminMode === "true";
 
   const menuItems = isAdmin ? ADMIN_MENU_ITEMS : STUDENT_MENU_ITEMS;
 
@@ -175,22 +176,17 @@ export default function Header({
     try {
       const token = await getToken();
 
-      const response = await fetch(
-        ENDPOINTS.notifications,
-        {
-          headers: {
-            Authorization: `Token ${token}`,
-          },
-        }
-      );
+      const response = await fetch(ENDPOINTS.notifications, {
+        headers: {
+          Authorization: `Token ${token}`,
+        },
+      });
 
       if (!response.ok) return;
 
       const data = await response.json();
 
-      const unread = data.some(
-        (item: any) => !item.is_read
-      );
+      const unread = data.some((item: any) => !item.is_read);
 
       setHasUnreadNotifications(unread);
     } catch (error) {
@@ -231,16 +227,12 @@ export default function Header({
         const hasRealName =
           rawName.trim() !== "" && rawName.trim() !== idNumber.trim();
 
-        const firstName = hasRealName
-          ? rawName.trim().split(" ")[0]
-          : "";
+        const firstName = hasRealName ? rawName.trim().split(" ")[0] : "";
 
         setStudentName(firstName);
 
         const isComplete =
-          !!data.id_number &&
-          !!data.program &&
-          !!data.year_level;
+          !!data.id_number && !!data.program && !!data.year_level;
 
         setIsNewUser(!isComplete);
       } catch (error) {
@@ -279,9 +271,7 @@ export default function Header({
 
     const params = {
       roleId: isAdmin ? "2" : "1",
-      ...(adminMode
-        ? { admin_mode: adminMode }
-        : {}),
+      ...(adminMode ? { admin_mode: adminMode } : {}),
     };
 
     router.push({
@@ -300,9 +290,7 @@ export default function Header({
   // always matches menuOpen exactly and can never get stuck mid-transition.
   const lineColor = menuOpen ? "#EBA937" : "#FFFFFF";
 
-  const greeting = isNewUser
-    ? "Welcome"
-    : RETURNING_GREETINGS[greetingIndex];
+  const greeting = isNewUser ? "Welcome" : RETURNING_GREETINGS[greetingIndex];
 
   // Admins always see the plain title, regardless of showGreeting.
   const displayTitle =
@@ -319,24 +307,17 @@ export default function Header({
             style={styles.backButton}
             activeOpacity={0.8}
           >
-            <Ionicons
-              name="arrow-back"
-              size={22}
-              color="#FFFFFF"
-            />
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
         ) : (
-          <View style={styles.backButton}/>
+          <View style={styles.backButton} />
         )}
-        <Text
-          style={styles.title}
-          numberOfLines={1}
-        >
+        <Text style={styles.title} numberOfLines={1}>
           {displayTitle}
         </Text>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => setMenuOpen(prev => !prev)}
+          onPress={() => setMenuOpen((prev) => !prev)}
           style={styles.menuButton}
         >
           <View style={styles.menuIconWrapper}>
@@ -358,21 +339,18 @@ export default function Header({
         animationType="none"
         onRequestClose={() => setMenuOpen(false)}
       >
-        <Pressable
-          style={styles.overlay}
-          onPress={() => setMenuOpen(false)}
-        >
+        <Pressable style={styles.overlay} onPress={() => setMenuOpen(false)}>
           <Animated.View
             style={[
               styles.dropdown,
               {
-                opacity:fadeAnim,
-                transform:[
+                opacity: fadeAnim,
+                transform: [
                   {
-                    translateY:slideAnim
-                  }
-                ]
-              }
+                    translateY: slideAnim,
+                  },
+                ],
+              },
             ]}
           >
             {menuItems.map((item) => {
@@ -388,20 +366,14 @@ export default function Header({
                   onHoverOut={() => setHoveredRoute(null)}
                 >
                   <View style={styles.menuIconContainer}>
-                    <Ionicons
-                      name={item.icon}
-                      size={20}
-                      color="#4d57af"
-                    />
+                    <Ionicons name={item.icon} size={20} color="#4d57af" />
                     {item.route === "/Notifications" &&
                       hasUnreadNotifications && (
-                        <View style={styles.notificationDot}/>
+                        <View style={styles.notificationDot} />
                       )}
                   </View>
                   <View style={styles.menuTextContainer}>
-                    <Text style={styles.menuText}>
-                      {item.label}
-                    </Text>
+                    <Text style={styles.menuText}>{item.label}</Text>
                     {/* Description only appears on hover, web only */}
                     {Platform.OS === "web" && isHovered && (
                       <Text style={styles.menuDescription} numberOfLines={1}>
@@ -417,7 +389,7 @@ export default function Header({
                 </Pressable>
               );
             })}
-            <View style={styles.separator}/>
+            <View style={styles.separator} />
             <TouchableOpacity
               style={styles.logoutButton}
               activeOpacity={0.8}
@@ -426,14 +398,8 @@ export default function Header({
                 router.replace("/");
               }}
             >
-              <Ionicons
-                name="log-out-outline"
-                size={20}
-                color="#FFFFFF"
-              />
-              <Text style={styles.logoutText}>
-                Logout
-              </Text>
+              <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.logoutText}>Logout</Text>
             </TouchableOpacity>
           </Animated.View>
         </Pressable>
@@ -443,146 +409,146 @@ export default function Header({
 }
 
 const createStyles = (theme: typeof Colors.light) =>
-StyleSheet.create({
-  container:{
-    height:60,
-    backgroundColor:theme.tint,
-    flexDirection:"row",
-    alignItems:"center",
-    justifyContent:"space-between",
-    paddingHorizontal:16,
-    shadowColor:"#000",
-    shadowOffset:{
-      width:0,
-      height:2,
+  StyleSheet.create({
+    container: {
+      height: 60,
+      backgroundColor: theme.tint,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 16,
+      shadowColor: "#000",
+      shadowOffset: {
+        width: 0,
+        height: 2,
+      },
+      shadowOpacity: 0.12,
+      shadowRadius: 6,
+      elevation: 6,
     },
-    shadowOpacity:0.12,
-    shadowRadius:6,
-    elevation:6,
-  },
-  backButton:{
-    width:42,
-    height:42,
-    borderRadius:21,
-    justifyContent:"center",
-    alignItems:"center",
-  },
-  title:{
-    flex:1,
-    textAlign:"center",
-    color:"#FFFFFF",
-    fontSize:19,
-    fontWeight:"700",
-    marginHorizontal:12,
-  },
-  menuButton:{
-    width:42,
-    height:42,
-    borderRadius:21,
-    justifyContent:"center",
-    alignItems:"center",
-  },
-  menuIconWrapper:{
-    width:20,
-    height:16,
-    justifyContent:"space-between",
-  },
-  menuLineFull:{
-    width:30,
-    height:2.8,
-    borderRadius:999,
-  },
-  menuLineShort:{
-    width:20,
-    height:2.8,
-    borderRadius:999,
-    alignSelf:"center",
-    marginLeft: 10,
-  },
-  overlay:{
-    flex:1,
-    backgroundColor:"rgba(0,0,0,0.20)",
-    alignItems:"flex-end",
-  },
-  dropdown:{
-    marginTop:66,
-    marginRight:12,
-    width:285,
-    backgroundColor:theme.background,
-    borderRadius:18,
-    borderWidth:1,
-    borderColor:theme.border,
-    overflow:"hidden",
-    elevation:12,
-  },
-  menuItem:{
-    flexDirection:"row",
-    alignItems:"center",
-    paddingHorizontal:18,
-    paddingVertical:15,
-  },
-  menuIconContainer:{
-    width:34,
-    alignItems:"center",
-    justifyContent:"center",
-  },
-  notificationDot:{
-    position:"absolute",
-    right:2,
-    top:0,
-    width:9,
-    height:9,
-    borderRadius:5,
-    backgroundColor:"#EF4444",
-    borderWidth:1,
-    borderColor:theme.background,
-  },
-  menuTextContainer:{
-    flex:1,
-    marginLeft:8,
-    justifyContent:"center",
-  },
-  menuText:{
-    fontSize:15,
-    fontWeight:"600",
-    color:theme.text,
-  },
-  menuDescription:{
-    fontSize:11,
-    color:theme.icon,
-    marginTop:2,
-  },
-  separator:{
-    height:1,
-    backgroundColor:theme.border,
-    marginHorizontal:14,
-  },
-  logoutButton:{
-    flexDirection:"row",
-    alignItems:"center",
-    justifyContent:"center",
-    margin:14,
-    paddingVertical:13,
-    borderRadius:14,
-    backgroundColor:theme.tint,
-  },
-  logoutText:{
-    marginLeft:8,
-    color:"#FFFFFF",
-    fontWeight:"700",
-    fontSize:15,
-  },
+    backButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    title: {
+      flex: 1,
+      textAlign: "center",
+      color: "#FFFFFF",
+      fontSize: 19,
+      fontWeight: "700",
+      marginHorizontal: 12,
+    },
+    menuButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    menuIconWrapper: {
+      width: 20,
+      height: 16,
+      justifyContent: "space-between",
+    },
+    menuLineFull: {
+      width: 30,
+      height: 2.8,
+      borderRadius: 999,
+    },
+    menuLineShort: {
+      width: 20,
+      height: 2.8,
+      borderRadius: 999,
+      alignSelf: "center",
+      marginLeft: 10,
+    },
+    overlay: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.20)",
+      alignItems: "flex-end",
+    },
+    dropdown: {
+      marginTop: 66,
+      marginRight: 12,
+      width: 285,
+      backgroundColor: theme.background,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: theme.border,
+      overflow: "hidden",
+      elevation: 12,
+    },
+    menuItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 18,
+      paddingVertical: 15,
+    },
+    menuIconContainer: {
+      width: 34,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    notificationDot: {
+      position: "absolute",
+      right: 2,
+      top: 0,
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+      backgroundColor: "#EF4444",
+      borderWidth: 1,
+      borderColor: theme.background,
+    },
+    menuTextContainer: {
+      flex: 1,
+      marginLeft: 8,
+      justifyContent: "center",
+    },
+    menuText: {
+      fontSize: 15,
+      fontWeight: "600",
+      color: theme.text,
+    },
+    menuDescription: {
+      fontSize: 11,
+      color: theme.icon,
+      marginTop: 2,
+    },
+    separator: {
+      height: 1,
+      backgroundColor: theme.border,
+      marginHorizontal: 14,
+    },
+    logoutButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      margin: 14,
+      paddingVertical: 13,
+      borderRadius: 14,
+      backgroundColor: theme.tint,
+    },
+    logoutText: {
+      marginLeft: 8,
+      color: "#FFFFFF",
+      fontWeight: "700",
+      fontSize: 15,
+    },
 
-  hamburgerNotificationDot: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#EF4444",
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
-    zIndex: 10,
-  },
-});
+    hamburgerNotificationDot: {
+      position: "absolute",
+      top: 6,
+      right: 6,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: "#EF4444",
+      borderWidth: 2,
+      borderColor: "#FFFFFF",
+      zIndex: 10,
+    },
+  });

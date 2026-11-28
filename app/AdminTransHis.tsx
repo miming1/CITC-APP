@@ -14,6 +14,7 @@ import ActiveRequestModal from '../components/Universal Components/ActiveRequest
 import Header from '../components/Universal Components/Header';
 import { ENDPOINTS } from '../constants/api';
 import { Colors } from '../constants/theme';
+import { useMe } from '../lib/roles';
 import { getStoredToken } from '../lib/tokenStore';
 import { rstyles } from "./ActiveRequests";
 
@@ -32,6 +33,7 @@ interface AdminTransaction {
   remarks: string | null;
   student_name: string | null;
   student_id_number: number | null;
+  updated_by_name?: string | null; // who approved/rejected it (needs backend support)
 }
 
 const FILTER_OPTIONS: FilterOption[] = ['This Week', 'This Month', 'This Year', 'Custom Date'];
@@ -46,6 +48,11 @@ export default function AdminTransHis() {
   const { roleId } = useLocalSearchParams<{
   roleId?: string;
 }>();
+
+  // Only the Operational Admin (role 2) sees who updated each status.
+  const me = useMe();
+  const isOperationalAdmin = me?.role_id === 2;
+
   const colorScheme = useColorScheme() ?? 'light';
   const theme       = Colors[colorScheme];
   const isDark      = colorScheme === 'dark';
@@ -136,6 +143,7 @@ export default function AdminTransHis() {
         s.reference_code?.includes(search) ||
         (s.student_name ?? '').toLowerCase().includes(search.toLowerCase()) ||
         String(s.student_id_number ?? '').includes(search) ||
+        (isOperationalAdmin && (s.updated_by_name ?? '').toLowerCase().includes(search.toLowerCase())) ||
         dateOnly.includes(search);
 
       if (!matchesSearch) return false;
@@ -163,7 +171,7 @@ export default function AdminTransHis() {
       }
       return true;
     });
-  }, [data, search, activeFilter, appliedCustomDate]);
+  }, [data, search, activeFilter, appliedCustomDate, isOperationalAdmin]);
 
   function selectFilter(option: FilterOption) {
     setDropdownOpen(false);
@@ -221,7 +229,11 @@ export default function AdminTransHis() {
               { color: theme.text },
               Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
             ]}
-            placeholder="Search by student, form, ref no, or date…"
+            placeholder={
+              isOperationalAdmin
+                ? "Search by student, form, ref no, updater, or date…"
+                : "Search by student, form, ref no, or date…"
+            }
             placeholderTextColor={theme.icon}
             value={search}
             onChangeText={setSearch}
@@ -283,6 +295,9 @@ export default function AdminTransHis() {
               <Text style={[styles.tableHeaderText, { flex: 2, color: theme.icon }]}>Student</Text>
               <Text style={[styles.tableHeaderText, { flex: 2, color: theme.icon }]}>Form Name</Text>
               <Text style={[styles.tableHeaderText, { flex: 1.5, color: theme.icon }]}>Ref No.</Text>
+              {isOperationalAdmin && (
+                <Text style={[styles.tableHeaderText, { flex: 1.6, color: theme.icon }]}>Updated By</Text>
+              )}
               <Text style={[styles.tableHeaderText, { flex: 1.2, color: theme.icon }]}>Date</Text>
               <Text style={[styles.tableHeaderText, styles.statusHeaderText, { flex: 1.3, color: theme.icon }]}>Status</Text>
             </View>
@@ -311,6 +326,11 @@ export default function AdminTransHis() {
                 </View>
                 <Text style={[styles.tableCell, { flex: 2, color: theme.text }]}>{item.document_name}</Text>
                 <Text style={[styles.tableCell, { flex: 1.5, color: theme.text }]}>{item.reference_code}</Text>
+                {isOperationalAdmin && (
+                  <Text style={[styles.tableCell, { flex: 1.6, color: theme.text }]} numberOfLines={2}>
+                    {item.updated_by_name ?? '—'}
+                  </Text>
+                )}
                 <Text style={[styles.tableCell, { flex: 1.2, color: theme.text }]}>{item.updated_at?.slice(0, 10)}</Text>
                 <View style={styles.statusCell}>
                   <View style={[
