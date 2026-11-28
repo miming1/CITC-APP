@@ -22,13 +22,13 @@ PDF_DOCUMENTS = [
     },
 
     {
-        "path": "InfoSource/INTERVIEW DS AND TCM",
+        "path": "InfoSource/INTERVIEW DS AND TCM.pdf",
         "name": "DS and TCM Interview",
         "source_key": "ds_tcm_interview"
     },
 
     {
-        "path": "InfoSource/IT DEPARTMENT INTERVIEW",
+        "path": "InfoSource/IT DEPARTMENT INTERVIEW.pdf",
         "name": "IT Dept. Interview",
         "source_key": "it_dept_interview"
     },
