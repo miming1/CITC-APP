@@ -62,7 +62,7 @@ const STUDENT_MENU_ITEMS: MenuItem[] = [
     description: "Find answers to common questions",
   },
   {
-    label: "Form Submission Progress",
+    label: "Active Submissions",
     route: "/ActiveRequests",
     icon: "time-outline",
     description: "Track requests currently in progress",
@@ -103,7 +103,7 @@ const ADMIN_MENU_ITEMS: MenuItem[] = [
     description: "Manage frequently asked questions",
   },
   {
-    label: "Active Submissions",
+    label: "Active Requests",
     route: "/ActiveRequests", // adjust if named differently
     icon: "time-outline",
     description: "Review documents currently awaiting action",

@@ -254,7 +254,7 @@ export default function UserActiveReq() {
       ]}
     >
       <Header
-  title="Active Requests"
+  title={isAdmin ? "Active Requests" : "Active Submissions"}
   roleId={roleId as string}
   adminMode={admin_mode as string}
 />
