@@ -9,7 +9,7 @@ EMBEDDING_MODEL = "nomic-embed-text"
 LLM_MODEL = "gemma3:4b"
 
 CHROMA_PATH = "./chroma_citc"
-COLLECTION_NAME = "citc_knowledge"
+COLLECTION_NAME = "citc_knowledge_v2"
 
 
 def create_embedding(text):
@@ -30,14 +30,17 @@ Answer the student's question using ONLY the information
 provided in the context below.
 
 Instructions:
-- Give a clear and direct answer.
-- Organize requirements and procedures into bullet points.
-- Do not invent requirements, documents, deadlines,
-  offices, or approval steps.
-- If the context does not contain enough information,
-  clearly state that the available information does not
-  provide enough details.
 
+- Give a clear, direct, and concise answer.
+- Organize requirements and procedures into bullet points or numbered steps.
+- Answer using only the information provided in the retrieved documents from the InfoSource folder.
+- Do not invent or assume requirements, documents, deadlines, offices, approval steps, or procedures.
+- Include all relevant requirements, steps, and approval authorities explicitly stated in the retrieved passages. Do not omit important steps, especially submission and approval steps.
+- Preserve the terminology used in the documents. Do not assume that different office titles refer to the same or different offices unless the documents clarify this.
+- If the retrieved information is incomplete, clearly state which details are not provided in the available documents.
+- If the retrieved passages contain conflicting information, do not choose one without explanation. State that the documents provide conflicting details.
+- Do not use general knowledge or information from outside the InfoSource documents to fill in missing details.
+- If the student asks about something unrelated to academic procedures, clearly state that it is outside the scope of your knowledge and that you can only provide information about academic procedures.
 Context:
 {context}
 
