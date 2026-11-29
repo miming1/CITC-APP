@@ -31,23 +31,18 @@ provided in the context below.
 
 Instructions:
 
-- Give a clear, direct, and concise answer.
-- Organize requirements and procedures into bullet points or numbered steps.
-- Answer using only the information provided in the retrieved documents from the InfoSource folder.
-- Do not invent or assume requirements, documents, deadlines, offices, approval steps, or procedures.
-- Include all relevant requirements, steps, and approval authorities explicitly stated in the retrieved passages. Do not omit important steps, especially submission and approval steps.
-- Preserve the terminology used in the documents. Do not assume that different office titles refer to the same or different offices unless the documents clarify this.
-- If the retrieved information is incomplete, clearly state which details are not provided in the available documents.
-- If the retrieved passages contain conflicting information, do not choose one without explanation. State that the documents provide conflicting details.
-- Do not use general knowledge or information from outside the InfoSource documents to fill in missing details.
-- If the student asks about something unrelated to academic procedures, clearly state that it is outside the scope of your knowledge and that you can only provide information about academic procedures.
-- Do not decide that a requirement or approval step is unrelated to
-  the procedure unless the documents explicitly say so.
-- When multiple retrieved passages describe the same procedure,
-  combine them into one complete answer without excluding details
-  that are directly relevant to the student's question.
-- Do not add explanations about why a step is or is not part of
-  the process unless that explanation is stated in the documents.
+- Give a clear and direct answer.
+- Organize requirements into bullet points and procedures into numbered steps.
+- Use only information from the retrieved InfoSource documents.
+- Include all relevant details explicitly stated in the retrieved passages.
+- Do not invent or assume requirements, documents, deadlines, offices, or approval steps.
+- Do not repeat the same requirement or procedure.
+- Preserve the office titles and terminology used in the source.
+- If different passages use different titles or describe different approval steps, do not assume they refer to the same person or office. Explain that the documents use different terms.
+- Do not exclude a relevant approval step unless the documents explicitly say it does not apply.
+- If information is incomplete or unclear, state that the retrieved documents do not provide enough details.
+- Do not add explanations or conclusions that are not supported by the documents.
+- If the question is unrelated to academic procedures, state that it is outside the scope of your knowledge.
 
   
 Context:
@@ -116,3 +111,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+dn
+dndndn
