@@ -1,4 +1,4 @@
-import { MaterialIcons } from "@expo/vector-icons";
+import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
   StyleSheet,
@@ -94,9 +94,9 @@ export default function FloatingButtons({
             onPress={handleChatbotPress}
             activeOpacity={0.85}
           >
-            <MaterialIcons
-              name="chat"
-              size={26}
+            <MaterialCommunityIcons
+              name="robot-outline"
+              size={30}
               color={theme.background}
             />
           </TouchableOpacity>
@@ -122,9 +122,9 @@ export default function FloatingButtons({
             onPress={handleChatbotPress}
             activeOpacity={0.85}
           >
-            <MaterialIcons
-              name="chat"
-              size={26}
+            <MaterialCommunityIcons
+              name="robot-outline"
+              size={30}
               color={theme.background}
             />
           </TouchableOpacity>
@@ -150,9 +150,9 @@ export default function FloatingButtons({
           onPress={handleChatbotPress}
           activeOpacity={0.85}
         >
-          <MaterialIcons
-            name="chat"
-            size={26}
+          <MaterialCommunityIcons
+            name="robot-outline"
+            size={30}
             color={theme.background}
           />
         </TouchableOpacity>
