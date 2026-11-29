@@ -1,14 +1,23 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Image, Modal, ScrollView, StyleSheet,
-  Text, TouchableOpacity, View, useColorScheme, useWindowDimensions,
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useColorScheme,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import AddProcessModal from "../components/Admin Components/AddProcedure";
-import AssignedProcedures from "../components/Admin Components/AdminProcedures";
 import FloatingButtons from "../components/Universal Components/FloatingButtons";
 import Header from "../components/Universal Components/Header";
 import SearchBar from "../components/Universal Components/SearchBar";
@@ -27,52 +36,100 @@ interface Office {
   name: string;
   address: string;
   processes: string[];
-  logo: any; 
+  logo: any;
 }
 
-// ─── Hardcoded offices ────────────────
+// Web-only hover (cursor + smooth transition).
+const webHover: any =
+  Platform.OS === "web"
+    ? {
+        cursor: "pointer",
+        transitionProperty: "transform, box-shadow, border-color, background-color",
+        transitionDuration: "180ms",
+      }
+    : {};
+
+// ─── Offices ─────────────────────────────────────────────────────────────
 const OFFICES: Office[] = [
   {
     id: "1",
     name: "Dean's Office",
-    address: "1st Floor, Admin Building, USTP CDO",
-    processes: ["Grade Appeal", "Leave of Absence"],
-    logo: require("../assets/images/offices/citc.png"),
-  },
-  {
-    id: "2",
-    name: "Faculty Office",
-    address: "4th Floor, College Building, USTP CDO",
-    processes: ["Medical Certificate Submission", "INC Form"],
+    address: "1st Floor, IT Building, USTP CDO",
+    processes: [
+      "Petition Class",
+      "Request for Special Exam",
+      "Withdrawal from the Program",
+      "Graduation Application",
+      "Transfer / Transferee Processing",
+      "Official Participation in Curricular / Non-Curricular Activities",
+    ],
     logo: require("../assets/images/offices/citc.png"),
   },
   {
     id: "3",
-    name: "TCM Office",
-    address: "2nd Floor, TCM Building, USTP CDO",
-    processes: ["Enrollment Assistance"],
+    name: "Technology Communication Management Office",
+    address: "2nd Floor, IT Building, USTP CDO",
+    processes: [
+      "Changing / Adding / Dropping of Subjects",
+      "Enrolling Subjects in Other Programs",
+      "Petition Class",
+      "OJT / Student Internship",
+      "Thesis / Capstone Defense",
+      "Request for Special Exam",
+      "Shifting of Degree Programs",
+      "Withdrawal from the Program",
+      "Graduation Application",
+      "Official Participation in Curricular / Non-Curricular Activities",
+      "Leave of Absence",
+      "Transfer / Transferee Processing",
+      "Readmission / Returnee Application",
+    ],
     logo: require("../assets/images/offices/tcm.png"),
   },
   {
     id: "4",
     name: "Data Science Office",
     address: "2nd Floor, IT Building, USTP CDO",
-    processes: ["Special Exam", "Petition for Completion"],
+    processes: [
+      "Changing / Adding / Dropping of Subjects",
+      "Enrolling Subjects in Other Programs",
+      "Petition Class",
+      "OJT / Student Internship",
+      "Thesis / Capstone Defense",
+      "Request for Special Exam",
+      "Withdrawal from the Program",
+      "Graduation Application",
+      "Official Participation in Curricular / Non-Curricular Activities",
+      "Transfer / Transferee Processing",
+      "Readmission / Returnee Application",
+    ],
     logo: require("../assets/images/offices/ds.png"),
   },
-  {
+    {
     id: "5",
-    name: "Computer Science Office",
-    address: "3rd Floor, IT Building, USTP CDO",
-    processes: ["Grade Appeal", "Special Exam"],
-    logo: require("../assets/images/offices/cs.png"),
+    name: "Information Technology Office",
+    address: "4th Floor, IT Building, USTP CDO",
+    processes: [
+      "Changing / Adding / Dropping of Subjects",
+      "Petition Class",
+      "OJT / Student Internship",
+      "Request for Special Exam",
+      "Shifting of Degree Programs",
+      "Withdrawal from the Program",
+      "Graduation Application",
+      "Official Participation in Curricular / Non-Curricular Activities",
+      "Leave of Absence",
+      "Transfer / Transferee Processing",
+      "Readmission / Returnee Application",
+    ],
+    logo: require("../assets/images/offices/it.png"),
   },
   {
     id: "6",
-    name: "IT Office",
-    address: "4th Floor, IT Building, USTP CDO",
-    processes: ["Enrollment Assistance", "INC Form"],
-    logo: require("../assets/images/offices/it.png"),
+    name: "Computer Science Office",
+    address: "3rd Floor, IT Building, USTP CDO",
+    processes: [], // TODO: add after interview
+    logo: require("../assets/images/offices/cs.png"),
   },
 ];
 
@@ -83,20 +140,16 @@ export default function ProcessListScreen() {
 
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
+  const isTablet = width >= 640;
 
-  const bg = colors.background;
-  const textPri = isDark ? "#ECEDEE" : "#1E1340";
-  const textSec = isDark ? "#9BA1A6" : "#6B6485";
-  const border = colors.icon;
+  const textPri = colors.text;
+  const textSec = colors.icon;
+  const surface = isDark ? "#1F2937" : "#F8FAFC";
+  const hoverSurface = isDark ? "#1E293B" : "#FFFBF2";
 
-  const {
-    roleId,
-    admin_mode,
-    message: routeMessage,
-  } = useLocalSearchParams();
+  const { roleId, admin_mode, message: routeMessage } = useLocalSearchParams();
 
-  const isAdmin =
-    Number(roleId) === 2 || admin_mode === "true";
+  const isAdmin = Number(roleId) === 2 || admin_mode === "true";
 
   const me = useMe();
   const canAdd = canEditProcedures(me?.role_id);
@@ -125,11 +178,41 @@ export default function ProcessListScreen() {
     }
   };
 
-  useEffect(() => { loadProcedures(); }, []);
-  useFocusEffect(useCallback(() => { loadProcedures(); }, []));
+  // useFocusEffect also runs on first mount, so a separate useEffect
+  // would just fetch twice.
+  useFocusEffect(
+    useCallback(() => {
+      loadProcedures();
+    }, [])
+  );
 
-  const filtered = procedures.filter((p) =>
-    p.procedure_name.toLowerCase().includes(search.toLowerCase())
+  const showMessage = useCallback((text: string) => {
+    setMessage(text);
+    setTimeout(() => setMessage(""), 2500);
+  }, []);
+
+  // Show a message passed through route params (e.g. after a delete)
+  useFocusEffect(
+    useCallback(() => {
+      if (routeMessage) showMessage(String(routeMessage));
+    }, [routeMessage, showMessage])
+  );
+
+  const filtered = useMemo(
+    () =>
+      procedures.filter((p) =>
+        p.procedure_name.toLowerCase().includes(search.toLowerCase().trim())
+      ),
+    [procedures, search]
+  );
+
+  // Selected office's processes, A–Z
+  const sortedProcesses = useMemo(
+    () =>
+      selectedOffice
+        ? [...selectedOffice.processes].sort((a, b) => a.localeCompare(b))
+        : [],
+    [selectedOffice]
   );
 
   function goToProcess(item: Procedure) {
@@ -142,117 +225,258 @@ export default function ProcessListScreen() {
     });
   }
 
-  const showMessage = (text: string) => {
-    setMessage(text);
+  const processCountLabel = (office: Office) =>
+    office.processes.length === 0
+      ? "No processes listed yet"
+      : `${office.processes.length} ${
+          office.processes.length === 1 ? "process" : "processes"
+        }`;
 
-    setTimeout(() => {
-      setMessage("");
-    }, 2500);
-  };
-
-  useEffect(() => {
-    if (routeMessage) {
-      showMessage(String(routeMessage));
-    }
-  }, [routeMessage]);
+  // Procedures: 2 columns on desktop, 1 otherwise.
+  // Offices: 3 on desktop, 2 on tablet/mobile.
+  const procWidth = isDesktop ? "49%" : "100%";
+  const officeWidth = isDesktop ? "32%" : "47.5%";
 
   return (
-    <SafeAreaView style={[s.safe, { backgroundColor: bg }]}>
+    <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
       <Header
         title="Procedures"
         roleId={roleId as string}
         adminMode={admin_mode as string}
       />
+
       {message !== "" && (
         <View
           style={[
             s.toast,
-            {
-              backgroundColor: isDark
-                ? "#1F2937"
-                : "#DCFCE7",
-            },
+            { backgroundColor: isDark ? "#1F2937" : "#DCFCE7" },
           ]}
         >
-          <MaterialIcons
-            name="check-circle"
-            size={20}
-            color="#16A34A"
-          />
-
+          <MaterialIcons name="check-circle" size={20} color="#16A34A" />
           <Text
-            style={[
-              s.toastText,
-              {
-                color: isDark
-                  ? "#FFFFFF"
-                  : "#166534",
-              },
-            ]}
+            style={[s.toastText, { color: isDark ? "#FFFFFF" : "#166534" }]}
           >
             {message}
           </Text>
         </View>
       )}
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={true}>
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        showsVerticalScrollIndicator
+      >
         <View style={[s.container, isDesktop && s.desktopContainer]}>
+          {/* SEARCH */}
           <SearchBar placeholder="Search processes…" onChangeText={setSearch} />
 
-          <Text style={[s.sectionTitle, { color: textPri }]}>Processes</Text>
+          {/* ───────── PROCEDURES ───────── */}
+          <View style={s.sectionHeader}>
+            <View style={s.sectionTitleRow}>
+              <View
+                style={[s.sectionAccent, { backgroundColor: colors.tint }]}
+              />
+              <Text style={[s.sectionTitle, { color: textPri }]}>
+                Processes
+              </Text>
+            </View>
+
+            {!loading && !error && (
+              <View
+                style={[
+                  s.countPill,
+                  { backgroundColor: surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[s.countText, { color: textSec }]}>
+                  {filtered.length}{" "}
+                  {filtered.length === 1 ? "procedure" : "procedures"}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <Text style={[s.sectionSub, { color: textSec }]}>
+            Choose a process to see its requirements and steps.
+          </Text>
 
           {loading && (
             <View style={s.centered}>
-              <ActivityIndicator size="large" color={Colors.light.tint} />
+              <ActivityIndicator size="large" color={colors.tint2} />
               <Text style={{ color: textSec }}>Loading procedures…</Text>
             </View>
           )}
 
           {!loading && error && (
-            <View style={s.centered}>
-              <Text style={{ color: textSec }}>{error}</Text>
-              <TouchableOpacity onPress={loadProcedures} style={s.retryBtn}>
-                <Text style={{ color: Colors.light.tint }}>Retry</Text>
+            <View
+              style={[
+                s.stateCard,
+                { backgroundColor: surface, borderColor: colors.border },
+              ]}
+            >
+              <MaterialIcons name="error-outline" size={36} color="#EF4444" />
+              <Text style={[s.stateTitle, { color: textPri }]}>
+                Couldn't load procedures
+              </Text>
+              <Text style={[s.stateText, { color: textSec }]}>{error}</Text>
+              <TouchableOpacity
+                onPress={loadProcedures}
+                style={[s.retryBtn, { backgroundColor: colors.tint }]}
+                activeOpacity={0.85}
+              >
+                <Text style={s.retryText}>Try again</Text>
               </TouchableOpacity>
             </View>
           )}
 
-          {!loading && !error && (
-            <AssignedProcedures
-              procedures={filtered}
-              limit={filtered.length}
-              showSeeAll={false}
-              onPressProcedure={goToProcess}
-            />
+          {!loading && !error && filtered.length === 0 && (
+            <View
+              style={[
+                s.stateCard,
+                { backgroundColor: surface, borderColor: colors.border },
+              ]}
+            >
+              <MaterialIcons name="search-off" size={36} color={textSec} />
+              <Text style={[s.stateTitle, { color: textPri }]}>
+                {search ? "No matching procedures" : "No procedures yet"}
+              </Text>
+              <Text style={[s.stateText, { color: textSec }]}>
+                {search
+                  ? "Try a different keyword."
+                  : "Procedures will appear here once they are added."}
+              </Text>
+            </View>
           )}
 
-          <Text style={[s.sectionTitle, { color: textPri }]}>Offices</Text>
-
-          <View style={s.grid}>
-
-                        {OFFICES.map((office) => (
-              <View key={office.id} style={s.officeItem}>
-                <TouchableOpacity
-                  style={s.officeTouchable}
-                  activeOpacity={0.75}
-                  onPress={() => setSelectedOffice(office)}
+          {!loading && !error && filtered.length > 0 && (
+            <View style={s.procGrid}>
+              {filtered.map((item) => (
+                <Pressable
+                  key={item.procedure_id}
+                  onPress={() => goToProcess(item)}
+                  style={(state: any) => [
+                    s.procCard,
+                    webHover,
+                    {
+                      width: procWidth,
+                      backgroundColor: state.hovered
+                        ? hoverSurface
+                        : colors.background,
+                      borderColor: state.hovered
+                        ? colors.tint2
+                        : colors.border,
+                      opacity: state.pressed ? 0.85 : 1,
+                    },
+                    state.hovered && s.hoverLiftSm,
+                  ]}
                 >
-                  <View style={[s.officeBox, { backgroundColor: "#ffffff", borderColor: border }]}>
-                    {office.logo ? (
+                  <View
+                    style={[
+                      s.procIcon,
+                      {
+                        backgroundColor: isDark ? "#172554" : "#DBEAFE",
+                      },
+                    ]}
+                  >
+                    <MaterialIcons
+                      name="description"
+                      size={22}
+                      color={isDark ? "#93C5FD" : colors.tint}
+                    />
+                  </View>
+
+                  <View style={s.procBody}>
+                    <Text
+                      style={[s.procTitle, { color: textPri }]}
+                      numberOfLines={1}
+                    >
+                      {item.procedure_name}
+                    </Text>
+                    <Text
+                      style={[s.procDesc, { color: textSec }]}
+                      numberOfLines={2}
+                    >
+                      {item.description?.trim() || "No description available."}
+                    </Text>
+                  </View>
+
+                  <MaterialIcons
+                    name="chevron-right"
+                    size={26}
+                    color={colors.tint2}
+                  />
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          {/* ───────── OFFICES ───────── */}
+          <View style={[s.sectionHeader, { marginTop: 36 }]}>
+            <View style={s.sectionTitleRow}>
+              <View
+                style={[s.sectionAccent, { backgroundColor: colors.tint2 }]}
+              />
+              <Text style={[s.sectionTitle, { color: textPri }]}>Offices</Text>
+            </View>
+          </View>
+
+          <Text style={[s.sectionSub, { color: textSec }]}>
+            Tap an office to see where it is and what it handles.
+          </Text>
+
+          <View style={s.officeGrid}>
+            {OFFICES.map((office) => (
+              <Pressable
+                key={office.id}
+                onPress={() => setSelectedOffice(office)}
+                style={(state: any) => [
+                  s.officeCard,
+                  webHover,
+                  {
+                    width: officeWidth,
+                    backgroundColor: state.hovered
+                      ? hoverSurface
+                      : colors.background,
+                    borderColor: state.hovered
+                      ? colors.tint2
+                      : colors.border,
+                    opacity: state.pressed ? 0.85 : 1,
+                  },
+                  state.hovered && s.hoverLift,
+                ]}
+              >
+                {(state: any) => (
+                  <>
+                    <View
+                      style={[
+                        s.officeLogoBox,
+                        state.hovered && { borderColor: colors.tint2 },
+                      ]}
+                    >
                       <Image
                         source={office.logo}
                         style={s.officeLogo}
                         resizeMode="contain"
                       />
-                    ) : (
-                      <MaterialIcons name="business" size={28} color={Colors.light.tint} />
-                    )}
-                  </View>
-                  <Text style={[s.officeName, { color: textPri }]} numberOfLines={2}>
-                    {office.name}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                    </View>
+
+                    <Text
+                      style={[
+                        s.officeName,
+                        {
+                          color: state.hovered ? colors.tint2 : textPri,
+                        },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {office.name}
+                    </Text>
+
+                    <Text style={[s.officeMeta, { color: textSec }]}>
+                      {processCountLabel(office)}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
             ))}
           </View>
         </View>
@@ -271,42 +495,143 @@ export default function ProcessListScreen() {
         <FloatingButtons activeTab="faq" />
       )}
 
-      {/* ── Office Info Modal ── */}
+      {/* ── Office Info Modal ──
+          Header stays fixed; only the body scrolls (if it needs to). */}
       <Modal
         visible={!!selectedOffice}
         transparent
         animationType="fade"
         onRequestClose={() => setSelectedOffice(null)}
       >
-        <View style={s.modalOverlay}>
-
-          <View
-            style={[s.modalCard, { backgroundColor: isDark ? "#141a73" : "#ffffff" }]}
+        <Pressable
+          style={s.modalOverlay}
+          onPress={() => setSelectedOffice(null)}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={[
+              s.modalCard,
+              {
+                backgroundColor: isDark ? "#111827" : "#FFFFFF",
+                borderColor: colors.border,
+              },
+            ]}
           >
-            <TouchableOpacity style={s.closeBtn} onPress={() => setSelectedOffice(null)}>
-              <Text style={[s.closeText, { color: textSec }]}>✕</Text>
+            <TouchableOpacity
+              style={[
+                s.closeBtn,
+                { backgroundColor: surface, borderColor: colors.border },
+              ]}
+              onPress={() => setSelectedOffice(null)}
+              hitSlop={10}
+            >
+              <MaterialIcons name="close" size={18} color={textSec} />
             </TouchableOpacity>
 
-            <View style={s.modalRow}>
-              <Text style={[s.modalLabel, { color: textPri }]}>Office Name:</Text>
-              <Text style={[s.modalValue, { color: textPri }]}>{selectedOffice?.name}</Text>
-            </View>
+            <View style={s.modalHeader}>
+              <View style={s.modalLogoBox}>
+                {selectedOffice && (
+                  <Image
+                    source={selectedOffice.logo}
+                    style={s.modalLogo}
+                    resizeMode="contain"
+                  />
+                )}
+              </View>
+              <Text style={[s.modalTitle, { color: textPri }]}>
+                {selectedOffice?.name}
+              </Text>
 
-            <View style={s.modalRow}>
-              <Text style={[s.modalLabel, { color: textPri }]}>Address:</Text>
-              <Text style={[s.modalValue, { color: textPri }]}>{selectedOffice?.address}</Text>
-            </View>
-
-            <View style={s.modalRow}>
-              <Text style={[s.modalLabel, { color: textPri }]}>Processes:</Text>
-              <View style={{ flex: 1 }}>
-                {selectedOffice?.processes.map((p, i) => (
-                  <Text key={i} style={[s.modalBullet, { color: textPri }]}>• {p}</Text>
-                ))}
+              {/* Location pill */}
+              <View
+                style={[
+                  s.locationPill,
+                  { backgroundColor: surface, borderColor: colors.border },
+                ]}
+              >
+                <MaterialIcons name="place" size={16} color={colors.tint2} />
+                <Text style={[s.locationText, { color: textSec }]}>
+                  {selectedOffice?.address}
+                </Text>
               </View>
             </View>
-          </View>
-        </View>
+
+            <View style={[s.divider, { backgroundColor: colors.border }]} />
+
+            <ScrollView
+              style={s.modalBody}
+              contentContainerStyle={s.modalBodyContent}
+              showsVerticalScrollIndicator={!isTablet}
+            >
+              <View style={s.listHeader}>
+                <Text style={[s.listTitle, { color: textPri }]}>
+                  Processes handled
+                </Text>
+                {sortedProcesses.length > 0 && (
+                  <View
+                    style={[
+                      s.badge,
+                      { backgroundColor: colors.tint2 + "26" },
+                    ]}
+                  >
+                    <Text style={[s.badgeText, { color: colors.tint2 }]}>
+                      {sortedProcesses.length}
+                    </Text>
+                  </View>
+                )}
+                <Text style={[s.sortHint, { color: textSec }]}>A–Z</Text>
+              </View>
+
+              {sortedProcesses.length === 0 ? (
+                <View
+                  style={[
+                    s.emptyBox,
+                    { backgroundColor: surface, borderColor: colors.border },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="hourglass-empty"
+                    size={22}
+                    color={textSec}
+                  />
+                  <Text style={[s.emptyText, { color: textSec }]}>
+                    No processes listed yet.
+                  </Text>
+                </View>
+              ) : (
+                <View style={s.tileGrid}>
+                  {sortedProcesses.map((p) => (
+                    <View
+                      key={p}
+                      style={[
+                        s.tile,
+                        {
+                          width: isTablet ? "48.8%" : "100%",
+                          backgroundColor: surface,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          s.tileIcon,
+                          { backgroundColor: colors.tint2 + "26" },
+                        ]}
+                      >
+                        <MaterialIcons
+                          name="description"
+                          size={14}
+                          color={colors.tint2}
+                        />
+                      </View>
+                      <Text style={[s.tileText, { color: textPri }]}>{p}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {isAdmin && canAdd && (
@@ -330,50 +655,260 @@ const s = StyleSheet.create({
   container: { width: "100%", marginTop: 20 },
   desktopContainer: { width: "95%", maxWidth: 1600, alignSelf: "center" },
 
-  sectionTitle: { fontSize: 20, fontWeight: "700", marginTop: 20 },
-  centered: { alignItems: "center", paddingVertical: 32, gap: 10 },
-  retryBtn: { marginTop: 10, borderWidth: 1, paddingHorizontal: 20, paddingVertical: 6, borderRadius: 20 },
-  card: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 10 },
-  cardLeft: { flexDirection: "row", flex: 1, alignItems: "center" },
-  cardIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: Colors.light.tint, alignItems: "center", justifyContent: "center", marginRight: 12 },
-  cardTitle: { fontSize: 13, fontWeight: "600" },
-  cardDesc: { fontSize: 11, marginTop: 2 },
-  empty: { textAlign: "center", marginTop: 20 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginBottom: 20, alignItems: "flex-start" },
-  officeItem: { width: "30%", alignItems: "center", alignSelf: "flex-start", marginTop: 20  },
-  officeTouchable: { alignItems: "center", alignSelf: "center" },
-  officeBox: { width: 72, height: 72, borderRadius: 16, borderWidth: 1, alignItems: "center", justifyContent: "center", marginBottom: 6,},
-  officeLogo: {width: 50,height: 50,},
-  officeName: { fontSize: 12, textAlign: "center", lineHeight: 13, marginTop: 10  },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", alignItems: "center", padding: 24 },
-  modalCard: { borderRadius: 24, padding: 24, width: "100%", maxWidth: 520, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.2, shadowRadius: 20 },
-  closeBtn: { position: "absolute", top: 16, right: 20, zIndex: 1 },
-  closeText: { fontSize: 18, fontWeight: "400" },
-  modalRow: { flexDirection: "row", marginBottom: 16, paddingRight: 24 },
-  modalLabel: { fontSize: 14, fontWeight: "700", width: 90, marginRight: 8, paddingTop: 1 },
-  modalValue: { flex: 1, fontSize: 14, lineHeight: 20 },
-  modalBullet: { fontSize: 14, lineHeight: 22 },
-  fab: { position: "absolute", right: 24, bottom: 40, width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", elevation: 6, shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.25, shadowRadius: 5 },
-  toast: {
-  marginHorizontal: 16,
-  marginTop: 10,
-  padding: 14,
-  borderRadius: 12,
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 8,
-  elevation: 4,
-  shadowColor: "#000",
-  shadowOpacity: 0.15,
-  shadowRadius: 5,
-  shadowOffset: {
-    width: 0,
-    height: 3,
+  // ── Hover states (web) ──
+  hoverLift: {
+    transform: [{ translateY: -4 }],
+    shadowColor: "#EBA937",
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
-},
+  hoverLiftSm: {
+    transform: [{ translateY: -2 }],
+    shadowColor: "#EBA937",
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 6,
+  },
 
-toastText: {
-  fontSize: 14,
-  fontWeight: "600",
-},
+  // ── Section headers ──
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 26,
+  },
+  sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  sectionAccent: { width: 5, height: 24, borderRadius: 4 },
+  sectionTitle: { fontSize: 20, fontWeight: "700" },
+  sectionSub: { fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 16 },
+
+  countPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  countText: { fontSize: 12, fontWeight: "600" },
+
+  // ── Procedure cards ──
+  procGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 12,
+  },
+  procCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  procIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  procBody: { flex: 1 },
+  procTitle: { fontSize: 15, fontWeight: "700", marginBottom: 3 },
+  procDesc: { fontSize: 13, lineHeight: 19 },
+
+  // ── States ──
+  centered: { alignItems: "center", paddingVertical: 32, gap: 10 },
+  stateCard: {
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+    gap: 6,
+  },
+  stateTitle: { fontSize: 16, fontWeight: "700", marginTop: 6 },
+  stateText: { fontSize: 13, textAlign: "center", lineHeight: 19 },
+  retryBtn: {
+    marginTop: 12,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 22,
+  },
+  retryText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
+
+  // ── Office cards ──
+  officeGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-start",
+    gap: 12,
+  },
+  officeCard: {
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderRadius: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  officeLogoBox: {
+    width: 68,
+    height: 68,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+  officeLogo: { width: 48, height: 48 },
+  officeName: { fontSize: 13, fontWeight: "700", textAlign: "center" },
+  officeMeta: { fontSize: 12, marginTop: 4, textAlign: "center" },
+
+  // ── Office modal ──
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 640,
+    maxHeight: "88%",
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingTop: 26,
+    paddingHorizontal: 24,
+    paddingBottom: 8,
+    elevation: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+  },
+  closeBtn: {
+    position: "absolute",
+    top: 16,
+    right: 16,
+    zIndex: 1,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalHeader: { alignItems: "center" },
+  modalLogoBox: {
+    width: 76,
+    height: 76,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  modalLogo: { width: 56, height: 56 },
+  modalTitle: { fontSize: 22, fontWeight: "800", textAlign: "center" },
+  locationPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginTop: 10,
+  },
+  locationText: { fontSize: 13, fontWeight: "500" },
+  divider: { height: 1, marginTop: 18, marginBottom: 16 },
+
+  modalBody: { flexShrink: 1 },
+  modalBodyContent: { paddingBottom: 16 },
+
+  listHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  listTitle: { fontSize: 15, fontWeight: "700" },
+  badge: {
+    minWidth: 24,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { fontSize: 12, fontWeight: "800" },
+  sortHint: { marginLeft: "auto", fontSize: 12, fontWeight: "600" },
+
+  tileGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+  },
+  tile: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  tileIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
+
+  emptyBox: {
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderRadius: 14,
+    paddingVertical: 26,
+  },
+  emptyText: { fontSize: 14 },
+
+  // ── Toast ──
+  toast: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    padding: 14,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  toastText: { fontSize: 14, fontWeight: "600" },
 });
