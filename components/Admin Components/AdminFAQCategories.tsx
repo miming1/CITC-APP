@@ -58,7 +58,7 @@ export default function AdminQuestionCategories({
 
 
   // Limit dashboard preview
-  const visibleCategories = categories.slice(0, 3);
+  const visibleCategories = categories;
 
 
   return (

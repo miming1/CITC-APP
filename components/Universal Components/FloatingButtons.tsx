@@ -13,6 +13,7 @@ import Tooltip from "./ToolTip";
 type FloatingButtonsProps = {
   activeTab?: "procedure" | "faq";
   isAdmin?: boolean;
+  isStudent?: boolean;
   chatbotOnly?: boolean;
 
   onTrackPress?: () => void;
@@ -25,6 +26,7 @@ type FloatingButtonsProps = {
 export default function FloatingButtons({
   activeTab,
   isAdmin = false,
+  isStudent = false,
   chatbotOnly = false,
   onTrackPress,
   adminIcon,
@@ -68,6 +70,11 @@ export default function FloatingButtons({
         </View>
       </View>
     );
+  }
+
+  // Only students should see chatbot buttons.
+  if (!isStudent) {
+    return null;
   }
 
   // =========================================================

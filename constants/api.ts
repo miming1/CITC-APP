@@ -6,6 +6,7 @@ export const ENDPOINTS = {
   me:         `${API_BASE_URL}/auth/me/`,
   procedures: `${API_BASE_URL}/procedures/`,
   createProcess: `${API_BASE_URL}/process/create/`,
+  assignableProcedureOffices: `${API_BASE_URL}/assignable-procedure-offices/`,
   faqCategories: `${API_BASE_URL}/faq-categories/`,
   faqs:       `${API_BASE_URL}/faqs/`,
   submitReq:  `${API_BASE_URL}/requests/`,
@@ -19,6 +20,8 @@ export const ENDPOINTS = {
   adminTransHistory: `${API_BASE_URL}/admin/transaction-history/`,
   userSubmissionHistory:   `${API_BASE_URL}/submission-history/`,
   adminTransactionHistory: `${API_BASE_URL}/admin/transaction-history/`,
+  officeProcedures: `${API_BASE_URL}/offices/procedures/`,
+  
   // ── OTP SECURE ENDPOINTS ───────────────────
   sendSignupOtp:   `${API_BASE_URL}/auth/send-signup-otp/`,
   verifySignupOtp: `${API_BASE_URL}/auth/verify-signup-otp/`,

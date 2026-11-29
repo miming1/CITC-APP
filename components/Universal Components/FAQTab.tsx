@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   StyleSheet,
   Text,
   TextInput,
@@ -19,7 +21,7 @@ interface Props {
   isAdmin: boolean;
   colors: any;
 
-  onSaveFAQInline: (faq: any) => void;
+  onSaveFAQInline: (faq: any) => Promise<void>;
   onRequestDelete: (faq: any) => void;
 }
 
@@ -36,6 +38,8 @@ export default function FAQTab({
 
   const [editingFAQ, setEditingFAQ] = useState<any>(null);
 
+  const [isSavingFAQ, setIsSavingFAQ] = useState(false);
+
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
 
@@ -46,6 +50,28 @@ export default function FAQTab({
   const handleCancel = () => {
     setEditingFAQId(null);
     setEditingFAQ(null);
+  };
+
+  const handleSaveFAQ = async () => {
+    if (!editingFAQ || isSavingFAQ) return;
+
+    try {
+      setIsSavingFAQ(true);
+
+      await onSaveFAQInline(editingFAQ);
+
+      setEditingFAQId(null);
+      setEditingFAQ(null);
+
+    } catch (error) {
+      Alert.alert(
+        "Save Failed",
+        "The FAQ could not be updated. Please try again."
+      );
+
+    } finally {
+      setIsSavingFAQ(false);
+    }
   };
 
   return (
@@ -177,15 +203,21 @@ export default function FAQTab({
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={styles.saveBtn}
-                      onPress={() => {
-                        onSaveFAQInline(editingFAQ);
-
-                        setEditingFAQId(null);
-                        setEditingFAQ(null);
-                      }}
+                      style={[
+                        styles.saveBtn,
+                        { opacity: isSavingFAQ ? 0.7 : 1 },
+                      ]}
+                      onPress={handleSaveFAQ}
+                      disabled={isSavingFAQ}
                     >
-                      <Text style={{ color: "white" }}>Save</Text>
+                      {isSavingFAQ ? (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <ActivityIndicator size="small" color="white" />
+                          <Text style={{ color: "white" }}>Saving...</Text>
+                        </View>
+                      ) : (
+                        <Text style={{ color: "white" }}>Save</Text>
+                      )}
                     </TouchableOpacity>
                   </View>
                 </View>

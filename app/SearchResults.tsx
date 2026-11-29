@@ -2,14 +2,14 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    useColorScheme,
-    useWindowDimensions,
-    View,
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useColorScheme,
+  useWindowDimensions,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -479,7 +479,10 @@ export default function SearchResults() {
         </View>
       </ScrollView>
       {isStudent && (
-        <FloatingButtons chatbotOnly/>
+        <FloatingButtons
+          chatbotOnly
+          isStudent={isStudent}
+        />
       )}
     </SafeAreaView>
   );

@@ -75,44 +75,64 @@ def deny(msg="Not allowed."):
     return Response({"error": msg}, status=403)
 
 
+
 DEAN_OFFICE = "Dean's Office"
+DEAN_OFFICE_ID = 1
 
 
 def in_deans_office(p):
-    return bool(p.office_id) and (p.office.office_name or "").strip().lower() == DEAN_OFFICE.lower()
+    """Checks whether the user belongs to the Dean's Office."""
+    return p.office_id == DEAN_OFFICE_ID
 
 
 def has_global_scope(p):
-    """Operational Admin, Dean and Dean's Office staff work across ALL offices."""
+    """
+    Operational Admin, Dean, and Dean's Office Staff
+    can manage procedures across all offices.
+    """
     r = role_of(p)
-    return r in (OPERATIONAL, DEAN) or (r == STAFF and in_deans_office(p))
+
+    return (
+        r == OPERATIONAL
+        or (r == DEAN and in_deans_office(p))
+        or (r == STAFF and in_deans_office(p))
+    )
 
 
 def sees_all(p):
-    """Can view every procedure / FAQ: Students plus anyone with global scope."""
+    """Can view every procedure / FAQ: Students plus authorized global users."""
     return role_of(p) == 1 or has_global_scope(p)
 
 
 def can_edit_procedures(p):
-    """CRUD on procedures / FAQs: Operational Admin, Dean, Chairperson, Staff. Faculty view only."""
+    """
+    CRUD on procedures / FAQs:
+    Operational Admin, Dean, and Dean's Office Staff only.
+    """
     r = role_of(p)
-    if r in (OPERATIONAL, DEAN):
-        return True
-    return r in (CHAIR, STAFF) and bool(p.office_id)
+
+    return (
+        r == OPERATIONAL
+        or (r == DEAN and in_deans_office(p))
+        or (r == STAFF and in_deans_office(p))
+    )
 
 
 def owns_procedure(p, procedure_id):
     return OfficeProcedures.objects.filter(
-        office_id=p.office_id, procedure_id=procedure_id
+        office_id=p.office_id,
+        procedure_id=procedure_id
     ).exists()
 
 
 def can_edit_procedure(p, procedure_id):
     if not can_edit_procedures(p):
         return False
+
     if has_global_scope(p):
         return True
-    return owns_procedure(p, procedure_id)   # Chairperson / department Staff: own office only
+
+    return owns_procedure(p, procedure_id)
 
 
 def acting_office(p):
@@ -394,12 +414,35 @@ def create_full_process(request):
     if not can_edit_procedures(profile):
         return deny("You are not allowed to create processes.")
 
-    owner_office = acting_office(profile)
-    if not owner_office:
-        return Response({"error": "No office available for this procedure."}, status=400)
-
-
     data = request.data
+
+    # Get selected office IDs from the frontend
+    office_ids = data.get("office_ids", [])
+
+    if not isinstance(office_ids, list) or not office_ids:
+        return Response(
+            {"error": "Please select at least one office."},
+            status=400
+        )
+
+    try:
+        office_ids = list(set(int(office_id) for office_id in office_ids))
+    except (TypeError, ValueError):
+        return Response(
+            {"error": "Invalid office selection."},
+            status=400
+        )
+
+    # Check if all selected offices exist
+    assigned_offices = list(
+        Offices.objects.filter(office_id__in=office_ids)
+    )
+
+    if len(assigned_offices) != len(office_ids):
+        return Response(
+            {"error": "One or more selected offices do not exist."},
+            status=400
+        )
 
 
     print("INCOMING REQUIREMENTS:")
@@ -460,10 +503,11 @@ def create_full_process(request):
     # LINK TO ADMIN'S OFFICE
     # =========================
 
-    OfficeProcedures.objects.get_or_create(
-        office=owner_office,
-        procedure=procedure,
-    )
+    for office in assigned_offices:
+        OfficeProcedures.objects.get_or_create(
+            office=office,
+            procedure=procedure,
+        )
 
 
 
@@ -514,11 +558,12 @@ def create_full_process(request):
             )
 
 
-            ProcedureDocuments.objects.get_or_create(
-                procedure=procedure,
-                document=document,
-                office=owner_office,
-            )
+            for office in assigned_offices:
+                ProcedureDocuments.objects.get_or_create(
+                    procedure=procedure,
+                    document=document,
+                    office=office,
+                )
 
 
 
@@ -857,6 +902,49 @@ def get_procedure_offices(request, procedure_id):
         }
         for item in offices
     ])
+
+
+
+# =========================
+# DISPLAY ALL OFFICES WITH THEIR ASSIGNED PROCEDURES
+# =========================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_offices_with_procedures(request):
+    profile = _profile(request)
+
+    if not profile:
+        return Response({"error": "Profile not found"}, status=404)
+
+    offices = Offices.objects.all().order_by("office_name")
+
+    result = {
+        office.office_id: {
+            "office_id": office.office_id,
+            "office_name": office.office_name,
+            "procedures": [],
+        }
+        for office in offices
+    }
+
+    assignments = (
+        OfficeProcedures.objects
+        .filter(
+            office_id__in=list(result.keys()),
+            procedure__isnull=False,
+        )
+        .select_related("procedure")
+        .order_by("procedure__procedure_name")
+    )
+
+    for assignment in assignments:
+        result[assignment.office_id]["procedures"].append({
+            "procedure_id": assignment.procedure_id,
+            "procedure_name": assignment.procedure.procedure_name,
+        })
+
+    return Response(list(result.values()))
 
 # =========================
 # FAQ CATEGORIES
@@ -1656,6 +1744,27 @@ def list_offices(request):
         for o in _offices_for(profile, new_role)
     ])
 
+# =========================
+# ASSIGNABLE PROCEDURE OFFICES
+# =========================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_assignable_procedure_offices(request):
+    profile = _profile(request)
+
+    if not profile or not can_edit_procedures(profile):
+        return deny("You are not allowed to assign procedures.")
+
+    offices = Offices.objects.all().order_by("office_name")
+
+    return Response([
+        {
+            "office_id": office.office_id,
+            "office_name": office.office_name,
+        }
+        for office in offices
+    ])
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])

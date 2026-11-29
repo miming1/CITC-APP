@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -27,6 +27,11 @@ type StepDraft = {
 type RequirementDraft = {
   requirement_name: string;
   is_document: boolean;
+};
+
+type Office = {
+  office_id: number;
+  office_name: string;
 };
 
 interface Props {
@@ -66,6 +71,55 @@ export default function AddProcessModal({ visible, onClose, onCreated }: Props) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [offices, setOffices] = useState<Office[]>([]);
+  const [selectedOfficeIds, setSelectedOfficeIds] = useState<number[]>([]);
+  const [loadingOffices, setLoadingOffices] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const fetchOffices = async () => {
+      try {
+        setLoadingOffices(true);
+        setError("");
+
+        const token = await getToken();
+
+        const res = await fetch(
+          ENDPOINTS.assignableProcedureOffices,
+          {
+            headers: {
+              Authorization: `Token ${token}`,
+            },
+          }
+        );
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          setError(data.error || "Failed to load offices.");
+          return;
+        }
+
+        setOffices(data);
+
+      } catch (err) {
+        setError("Unable to load available offices.");
+      } finally {
+        setLoadingOffices(false);
+      }
+    };
+
+    fetchOffices();
+  }, [visible]);
+
+  const toggleOffice = (officeId: number) => {
+    setSelectedOfficeIds((previous) =>
+      previous.includes(officeId)
+        ? previous.filter((id) => id !== officeId)
+        : [...previous, officeId]
+    );
+  };
 
   // =========================
 // REQUIREMENTS
@@ -181,6 +235,8 @@ const resetForm = () => {
 
   setProcedureName("");
 
+  setSelectedOfficeIds([]);
+
   setDescription("");
 
   setRequirements([
@@ -249,6 +305,11 @@ const handleSubmit = async (): Promise<boolean> => {
       reference_link: s.reference_link.trim(),
     }));
 
+  if (selectedOfficeIds.length === 0) {
+    setError("Please select at least one office.");
+    setActiveTab("procedure");
+    return false;
+  }
 
   try {
     setLoading(true);
@@ -269,6 +330,7 @@ const handleSubmit = async (): Promise<boolean> => {
           category_name:
             categoryName.trim() ||
             procedureName.trim(),
+          office_ids: selectedOfficeIds,
           requirements: cleanedRequirements,
           steps: cleanedSteps,
         }),
@@ -381,6 +443,72 @@ const handleSubmit = async (): Promise<boolean> => {
                   },
                 ]}
               />
+
+              {/* ASSIGN OFFICES */}
+              <Text style={[s.label, { color: theme.text }]}>
+                Assign to Offices
+              </Text>
+
+              <Text style={[s.helperText, { color: theme.icon }]}>
+                Select all offices that will manage this procedure.
+              </Text>
+
+              {loadingOffices ? (
+                <ActivityIndicator
+                  color={theme.tint}
+                  style={{ marginVertical: 12 }}
+                />
+              ) : (
+                <View
+                  style={[
+                    s.officeSelectionContainer,
+                    { borderColor: theme.border },
+                  ]}
+                >
+                  {offices.length > 0 ? (
+                    offices.map((office) => {
+                      const selected = selectedOfficeIds.includes(office.office_id);
+
+                      return (
+                        <TouchableOpacity
+                          key={office.office_id}
+                          style={s.officeOption}
+                          onPress={() => toggleOffice(office.office_id)}
+                        >
+                          <View
+                            style={[
+                              s.checkbox,
+                              { borderColor: theme.border },
+                              selected && {
+                                backgroundColor: theme.tint,
+                                borderColor: theme.tint,
+                              },
+                            ]}
+                          >
+                            {selected && (
+                              <Ionicons name="checkmark" size={14} color="#fff" />
+                            )}
+                          </View>
+
+                          <Text style={{ color: theme.text, flex: 1 }}>
+                            {office.office_name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })
+                  ) : (
+                    <Text style={[s.helperText, { color: theme.icon }]}>
+                      No offices available.
+                    </Text>
+                  )}
+                </View>
+              )}
+
+              {selectedOfficeIds.length > 0 && (
+                <Text style={[s.helperText, { color: theme.tint }]}>
+                  {selectedOfficeIds.length} office(s) selected
+                </Text>
+              )}
 
               {/* DESCRIPTION */}
               <Text style={[s.label, { color: theme.text }]}>
@@ -928,5 +1056,19 @@ const s = StyleSheet.create({
     color: "#fff",
     fontSize: 15,
     fontWeight: "700",
+  },
+
+  officeSelectionContainer: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 4,
+  },
+
+  officeOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    gap: 10,
   },
 });

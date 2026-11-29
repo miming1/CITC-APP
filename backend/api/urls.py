@@ -27,6 +27,8 @@ urlpatterns = [
     path('process/<int:procedure_id>/', views.get_process_screen),
     path('process/<int:procedure_id>/documents/', views.get_procedure_documents),
     path('process/<int:procedure_id>/offices/', views.get_procedure_offices),
+    path("assignable-procedure-offices/", views.get_assignable_procedure_offices, name="assignable-procedure-offices"),
+    path("offices/procedures/", views.get_offices_with_procedures, name="offices-with-procedures"),
 
     # FAQS
     path('faq-categories/', views.get_faq_categories),

@@ -22,13 +22,22 @@ import FloatingButtons from "../components/Universal Components/FloatingButtons"
 import Header from "../components/Universal Components/Header";
 import SearchBar from "../components/Universal Components/SearchBar";
 import { Colors } from "../constants/theme";
-import { fetchProcedures } from "../lib/api";
+import { fetchOfficeProcedureAssignments, fetchProcedures } from "../lib/api";
 import { canEditProcedures, useMe } from "../lib/roles";
 
 interface Procedure {
   procedure_id: number;
   procedure_name: string;
   description?: string;
+}
+
+interface OfficeProcedureAssignment {
+  office_id: number;
+  office_name: string;
+  procedures: {
+    procedure_id: number;
+    procedure_name: string;
+  }[];
 }
 
 interface Office {
@@ -149,14 +158,19 @@ export default function ProcessListScreen() {
 
   const { roleId, admin_mode, message: routeMessage } = useLocalSearchParams();
 
-  const isAdmin = Number(roleId) === 2 || admin_mode === "true";
-
   const me = useMe();
-  const canAdd = canEditProcedures(me?.role_id);
+
+  // Operational Admin can edit from any office.
+  // Dean and Dean's Office Staff can edit only from office ID 1.
+  const canAdd = canEditProcedures(
+    me?.role_id,
+    Number(me?.office_id)
+  );
 
   const [search, setSearch] = useState("");
   const [selectedOffice, setSelectedOffice] = useState<Office | null>(null);
   const [procedures, setProcedures] = useState<Procedure[]>([]);
+  const [officeAssignments, setOfficeAssignments] = useState<OfficeProcedureAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAddProcessModal, setShowAddProcessModal] = useState(false);
@@ -178,11 +192,26 @@ export default function ProcessListScreen() {
     }
   };
 
+  const loadOfficeAssignments = async () => {
+    try {
+      const data = await fetchOfficeProcedureAssignments();
+
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid office assignments response");
+      }
+
+      setOfficeAssignments(data);
+    } catch (e) {
+      console.error("Office assignments load error:", e);
+    }
+  };
+
   // useFocusEffect also runs on first mount, so a separate useEffect
   // would just fetch twice.
   useFocusEffect(
     useCallback(() => {
       loadProcedures();
+      loadOfficeAssignments();
     }, [])
   );
 
@@ -213,6 +242,30 @@ export default function ProcessListScreen() {
         ? [...selectedOffice.processes].sort((a, b) => a.localeCompare(b))
         : [],
     [selectedOffice]
+  );
+
+  const offices = useMemo(
+    () =>
+      OFFICES.map((office) => {
+        const assignment =
+          officeAssignments.find(
+            (item) => item.office_id === Number(office.id)
+          ) ??
+          officeAssignments.find(
+            (item) =>
+              item.office_name.trim().toLowerCase() ===
+              office.name.trim().toLowerCase()
+          );
+
+        return {
+          ...office,
+          processes:
+            assignment?.procedures.map(
+              (procedure) => procedure.procedure_name
+            ) ?? [],
+        };
+      }),
+    [officeAssignments]
   );
 
   function goToProcess(item: Procedure) {
@@ -424,7 +477,7 @@ export default function ProcessListScreen() {
           </Text>
 
           <View style={s.officeGrid}>
-            {OFFICES.map((office) => (
+            {offices.map((office) => (
               <Pressable
                 key={office.id}
                 onPress={() => setSelectedOffice(office)}
@@ -482,17 +535,18 @@ export default function ProcessListScreen() {
         </View>
       </ScrollView>
 
-      {isAdmin ? (
-        canAdd ? (
-          <FloatingButtons
-            isAdmin
-            adminIcon="add"
-            adminTooltip="Add Process"
-            onAdminPress={() => setShowAddProcessModal(true)}
-          />
-        ) : null
+      {canAdd ? (
+        <FloatingButtons
+          isAdmin
+          adminIcon="add"
+          adminTooltip="Add Process"
+          onAdminPress={() => setShowAddProcessModal(true)}
+        />
       ) : (
-        <FloatingButtons activeTab="faq" />
+        <FloatingButtons
+          activeTab="faq"
+          isStudent={Number(roleId) === 1}
+        />
       )}
 
       {/* ── Office Info Modal ──
@@ -634,12 +688,13 @@ export default function ProcessListScreen() {
         </Pressable>
       </Modal>
 
-      {isAdmin && canAdd && (
+      {canAdd && (
         <AddProcessModal
           visible={showAddProcessModal}
           onClose={() => setShowAddProcessModal(false)}
           onCreated={() => {
             loadProcedures();
+            loadOfficeAssignments();
             showMessage("Procedure added successfully.");
           }}
         />

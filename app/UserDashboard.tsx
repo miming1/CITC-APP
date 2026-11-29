@@ -190,7 +190,10 @@ export default function UserDashboard() {
         </View>
       </ScrollView>
 
-      <FloatingButtons activeTab="faq" />
+      <FloatingButtons
+        activeTab="faq"
+        isStudent
+      />
     </SafeAreaView>
   );
 }

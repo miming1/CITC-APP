@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import AdminAuthModal from "../components/Admin Components/ActionAuthentication";
 import FAQModal from "../components/Admin Components/AddFAQ";
-import AdminFAQCategories from "../components/Admin Components/AdminFAQCategories";
+import AdminQuestionCategories from "../components/Admin Components/AdminFAQCategories";
 import FloatingButtons from "../components/Universal Components/FloatingButtons";
 import Header from "../components/Universal Components/Header";
 import FAQCard from "../components/Universal Components/Q&ACard";
@@ -15,6 +15,7 @@ import { ENDPOINTS } from "../constants/api";
 import { Colors } from "../constants/theme";
 import { fetchFAQCategories, fetchFAQs } from "../lib/api";
 import { getToken } from "../lib/auth";
+import { canEditProcedures, useMe } from "../lib/roles";
 
 type FAQ = {
   question: string;
@@ -43,14 +44,12 @@ export default function FAQScreen() {
     admin_mode?: string;
   }>();
 
-  const isAdmin =
-    Number(roleId) === 2 ||
-    admin_mode === "true";
+  const me = useMe();
 
-  console.log("FAQ Params:", {
-  roleId,
-  admin_mode,
-});
+  const canManageFAQ = canEditProcedures(
+    me?.role_id,
+    Number(me?.office_id)
+  );
 
   const [search, setSearch] = useState("");
   const [faqs, setFaqs] = useState<any[]>([]);
@@ -169,8 +168,9 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
             </View>
           )}
 
-          {!loading && !error && !categoryId && ( isAdmin ? (
-              <AdminFAQCategories
+          {!loading && !error && !categoryId && (
+            canManageFAQ ? (
+              <AdminQuestionCategories
                 procedures={[]}
                 categories={filteredCategories.map((item) => ({
                   category_id: Number(item.id),
@@ -182,7 +182,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
                     pathname: "/FAQPage",
                     params: {
                       categoryId: String(category.category_id),
-                      roleId: "2",
+                      roleId: String(me?.role_id ?? roleId),
                       admin_mode: "true",
                     },
                   });
@@ -196,7 +196,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
                     pathname: "/FAQPage",
                     params: {
                       categoryId: category.id,
-                      roleId: "1",
+                      roleId: String(roleId ?? "1"),
                     },
                   });
                 }}
@@ -223,7 +223,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
         - Admin, category list -> Nothing
         - Admin, inside a category -> Add FAQ
       */}
-      {isAdmin ? (
+      {canManageFAQ ? (
         categoryId && canAddFaq ? (
           <FloatingButtons
             isAdmin
@@ -233,8 +233,12 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
           />
         ) : null
       ) : (
-        <FloatingButtons activeTab="faq" />
+        <FloatingButtons
+          activeTab="faq"
+          isStudent={Number(roleId) === 1}
+        />
       )}
+
       <FAQModal
         visible={showFAQModal}
         onClose={() => setShowFAQModal(false)}
