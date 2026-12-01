@@ -2,10 +2,11 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   useColorScheme,
   useWindowDimensions,
   View,
@@ -45,13 +46,44 @@ type FaqCategory = {
 const NAVY = "#141A73";
 const GOLD = "#EBA937";
 
+// Web-only hover (smooth transition). Every card lights up under the cursor,
+// clickable ones also get a pointer cursor.
+const webHover: any =
+  Platform.OS === "web"
+    ? {
+        transitionProperty: "transform, box-shadow, border-color, background-color",
+        transitionDuration: "180ms",
+      }
+    : {};
+const webClickable: any = Platform.OS === "web" ? { cursor: "pointer" } : {};
+
+function HoverBox({ style, bg, border, onPress, children }: any) {
+  const isDark = useColorScheme() === "dark";
+  const hoverBg = isDark ? "#1E293B" : "#FFFBF2";
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={(state: any) => [
+        style,
+        webHover,
+        onPress ? webClickable : null,
+        {
+          backgroundColor: state.hovered ? hoverBg : bg,
+          borderColor: state.hovered ? GOLD : border,
+          opacity: onPress && state.pressed ? 0.85 : 1,
+        },
+        state.hovered && styles.hoverLift,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 function ActionTile({ icon, title, subtitle, accent, iconBg, bg, border, text, sub, onPress }: any) {
   return (
-    <TouchableOpacity
-      activeOpacity={0.85}
-      onPress={onPress}
-      style={[styles.tile, { backgroundColor: bg, borderColor: border }]}
-    >
+    <HoverBox style={styles.tile} bg={bg} border={border} onPress={onPress}>
       <View style={[styles.tileIcon, { backgroundColor: iconBg }]}>
         <MaterialIcons name={icon} size={24} color={accent} />
       </View>
@@ -60,17 +92,19 @@ function ActionTile({ icon, title, subtitle, accent, iconBg, bg, border, text, s
         <Text style={{ color: sub, fontSize: 12, marginTop: 2 }} numberOfLines={1}>{subtitle}</Text>
       </View>
       <MaterialIcons name="chevron-right" size={22} color={accent} />
-    </TouchableOpacity>
+    </HoverBox>
   );
 }
 
-function StatTile({ icon, label, value, accent, bg, border, sub }: any) {
+function StatTile({ icon, label, value, accent, bg, border, sub, onPress }: any) {
   return (
-    <View style={[styles.statTile, { backgroundColor: bg, borderColor: border }]}>
-      <MaterialIcons name={icon} size={22} color={accent} />
+    <HoverBox style={styles.statTile} bg={bg} border={border} onPress={onPress}>
+      <View style={styles.statTop}>
+        <MaterialIcons name={icon} size={22} color={accent} />
+        <Text style={{ color: sub, fontSize: 14, fontWeight: "700" }}>{label}</Text>
+      </View>
       <Text style={[styles.statValue, { color: accent }]}>{value ?? 0}</Text>
-      <Text style={{ color: sub, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-    </View>
+    </HoverBox>
   );
 }
 
@@ -200,6 +234,21 @@ export default function AdminDashboard() {
       ]
     : [];
 
+  const manageAccountsTile = (
+    <ActionTile
+      icon="manage-accounts"
+      title="Manage Accounts"
+      subtitle="Create and manage users"
+      accent={isDark ? "#C4B5FD" : "#422780"}
+      iconBg={isDark ? "#3B2F73" : "#DDD1FF"}
+      bg={isDark ? "#2A2150" : "#F3EEFF"}
+      border={colors.border}
+      text={colors.text}
+      sub={colors.icon}
+      onPress={() => router.push("/manage-accounts")}
+    />
+  );
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <Header
@@ -228,7 +277,7 @@ export default function AdminDashboard() {
           </View>
 
           {/* QUICK ACTIONS: equal-size tiles */}
-          {(canScan(role) || canManageAccounts(role)) && (
+          {(canScan(role) || (role !== 2 && canManageAccounts(role))) && (
             <View style={styles.tileRow}>
               {canScan(role) && (
                 <>
@@ -258,24 +307,11 @@ export default function AdminDashboard() {
                   />
                 </>
               )}
-              {canManageAccounts(role) && (
-                <ActionTile
-                  icon="manage-accounts"
-                  title="Manage Accounts"
-                  subtitle="Create and manage users"
-                  accent={isDark ? "#C4B5FD" : "#422780"}
-                  iconBg={isDark ? "#3B2F73" : "#DDD1FF"}
-                  bg={isDark ? "#2A2150" : "#F3EEFF"}
-                  border={colors.border}
-                  text={colors.text}
-                  sub={colors.icon}
-                  onPress={() => router.push("/manage-accounts")}
-                />
-              )}
+              {role !== 2 && canManageAccounts(role) && manageAccountsTile}
             </View>
           )}
 
-          {/* STATISTICS: compact tiles */}
+          {/* STATISTICS: overview tiles (large counts, hover + click through) */}
           <View style={styles.tileRow}>
             <StatTile
               icon="description"
@@ -285,6 +321,7 @@ export default function AdminDashboard() {
               bg={colors.background}
               border={colors.border}
               sub={colors.icon}
+              onPress={() => router.push({ pathname: "/ProcedurePage", params: { roleId: "2" } })}
             />
             <StatTile
               icon="help-outline"
@@ -294,6 +331,7 @@ export default function AdminDashboard() {
               bg={colors.background}
               border={colors.border}
               sub={colors.icon}
+              onPress={() => router.push({ pathname: "/FAQPage", params: { roleId: "2" } })}
             />
             <StatTile
               icon="assignment"
@@ -303,18 +341,22 @@ export default function AdminDashboard() {
               bg={colors.background}
               border={colors.border}
               sub={colors.icon}
+              onPress={() => router.push({ pathname: "/ActiveRequests", params: { roleId: "2" } })}
             />
           </View>
 
           {/* ACCOUNTS + OFFICE ACTIVITY (Operational Admin) */}
-          {role === 2 && stats.accounts && (
+          {role === 2 && (
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>Accounts</Text>
+              {accountChips.length > 0 && (
               <View style={styles.chipGrid}>
                 {accountChips.map((c) => (
-                  <View
+                  <HoverBox
                     key={c.label}
-                    style={[styles.accountChip, { backgroundColor: cardBg, borderColor: colors.border }]}
+                    style={styles.accountChip}
+                    bg={cardBg}
+                    border={colors.border}
                   >
                     <Text style={[styles.accountValue, { color: isDark ? GOLD : NAVY }]}>
                       {c.value}
@@ -322,9 +364,15 @@ export default function AdminDashboard() {
                     <Text style={{ color: colors.icon, fontSize: 12, fontWeight: "600" }}>
                       {c.label}
                     </Text>
-                  </View>
+                  </HoverBox>
                 ))}
               </View>
+              )}
+
+              {/* Manage Accounts sits directly under the account cards */}
+              {canManageAccounts(role) && (
+                <View style={styles.manageRow}>{manageAccountsTile}</View>
+              )}
 
               {(stats.offices ?? []).length > 0 && (
                 <>
@@ -333,13 +381,11 @@ export default function AdminDashboard() {
                   </Text>
                   <View style={styles.officeGrid}>
                     {(stats.offices ?? []).map((o: any) => (
-                      <View
+                      <HoverBox
                         key={o.office_name}
-                        style={[
-                          styles.officeCard,
-                          { borderColor: colors.border, backgroundColor: colors.background },
-                          isDesktop && styles.officeCardDesktop,
-                        ]}
+                        style={[styles.officeCard, isDesktop && styles.officeCardDesktop]}
+                        bg={colors.background}
+                        border={colors.border}
                       >
                         <Text style={{ color: colors.text, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>
                           {o.office_name}
@@ -361,7 +407,7 @@ export default function AdminDashboard() {
                             </Text>
                           </View>
                         </View>
-                      </View>
+                      </HoverBox>
                     ))}
                   </View>
                 </>
@@ -441,16 +487,25 @@ const styles = StyleSheet.create({
   tileTitle: { fontSize: 15, fontWeight: "700" },
   statTile: {
     flexGrow: 1,
-    flexBasis: 150,
-    flexDirection: "row",
+    flexBasis: 200,
+    gap: 6,
     alignItems: "center",
-    gap: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 16,
+    justifyContent: "center",
+    paddingVertical: 20,
+    paddingHorizontal: 22,
+    borderRadius: 18,
     borderWidth: 1,
   },
-  statValue: { fontSize: 26, fontWeight: "800" },
+  statTop: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  statValue: { fontSize: 44, fontWeight: "800", lineHeight: 50 },
+  hoverLift: {
+    transform: [{ translateY: -3 }],
+    shadowColor: "#EBA937",
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
 
   section: { marginTop: 20, paddingHorizontal: 16 },
   sectionTitle: { fontSize: 20, fontWeight: "700", marginBottom: 12 },
@@ -465,6 +520,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: "center",
   },
+  manageRow: { flexDirection: "row", marginTop: 12 },
   accountValue: { fontSize: 22, fontWeight: "800" },
 
   officeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },

@@ -17,6 +17,8 @@ type Props = {
     selectedItem: any;
     isAdmin: boolean;
     isHistory?: boolean;
+    /** View-only: shows details + status, hides Approve/Reject, remarks input and Update. */
+    readOnly?: boolean;
     isMobile: boolean;
     colors: any;
     colorScheme: string;
@@ -39,6 +41,7 @@ export default function ActiveRequestModal({
     selectedItem,
     isAdmin,
     isHistory = false,
+    readOnly = false,
     isMobile,
     colors,
     colorScheme,
@@ -52,6 +55,8 @@ export default function ActiveRequestModal({
     handleUpdateStatus,
     formatYearLevel,
 }: Props) {
+    const canAct = isAdmin && !isHistory && !readOnly;
+
     return (
         <Modal
             visible={modalVisible}
@@ -296,7 +301,22 @@ export default function ActiveRequestModal({
                             </Text>
                         </View>
 
-                        {isAdmin && !isHistory && (
+                        {isAdmin && readOnly && (
+                            <View style={styles.infoGroup}>
+                                <Text
+                                    style={[
+                                        styles.infoLabel,
+                                        { color: colors.text },
+                                    ]}
+                                >
+                                    Status
+                                </Text>
+
+                                <StatusBadge status={selectedItem?.status} />
+                            </View>
+                        )}
+
+                        {canAct && (
                             <View style={styles.infoGroup}>
                                 <Text
                                     style={[
@@ -365,7 +385,7 @@ export default function ActiveRequestModal({
                                 Remarks
                             </Text>
 
-                            {isAdmin && !isHistory ? (
+                            {canAct ? (
                                 <TextInput
                                     value={remarks}
                                     onChangeText={setRemarks}
@@ -458,7 +478,7 @@ export default function ActiveRequestModal({
                                 },
                             ]}
                             onPress={() => {
-                                if (isAdmin && !isHistory)
+                                if (canAct)
                                     handleUpdateStatus();
                                 else
                                     closeModal();
@@ -472,7 +492,7 @@ export default function ActiveRequestModal({
                                     },
                                 ]}
                             >
-                                {isAdmin && !isHistory
+                                {canAct
                                     ? "Update"
                                     : "Close"}
                             </Text>

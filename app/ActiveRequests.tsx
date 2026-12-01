@@ -9,6 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Colors } from "../constants/theme";
 
 import { fetchActiveRequests, updateRequestStatus } from "@/lib/api";
+import { useMe } from "@/lib/roles";
 import React, { useCallback, useRef, useState } from "react";
 
 type ActiveRequest = {
@@ -44,6 +45,11 @@ export default function UserActiveReq() {
   const { roleId, request, admin_mode } = useLocalSearchParams();
 
   const isAdmin = roleId === "2";
+
+  // Operational Admin (role 2) can only view requests, never approve/reject.
+  // Treated as view-only until the real role has loaded.
+  const me = useMe();
+  const readOnly = isAdmin && (me ? me.role_id === 2 : true);
 
   const [selectedItem, setSelectedItem] = useState<ActiveRequest | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -122,6 +128,8 @@ export default function UserActiveReq() {
   };
 
   const handleUpdateStatus = async () => {
+    if (readOnly) return;
+
     if (!selectedItem || !selectedStatus) {
       showMessage("Please choose Approve or Reject before updating.", "error", "Select a status");
       return;
@@ -368,6 +376,7 @@ export default function UserActiveReq() {
         closeModal={closeModal}
         selectedItem={selectedItem}
         isAdmin={isAdmin}
+        readOnly={readOnly}
         isMobile={isMobile}
         colors={colors}
         colorScheme={colorScheme}
