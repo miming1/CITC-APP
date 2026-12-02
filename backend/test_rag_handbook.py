@@ -1,4 +1,3 @@
-
 import requests
 import chromadb
 
@@ -10,6 +9,31 @@ LLM_MODEL = "gemma3:4b"
 
 CHROMA_PATH = "./chroma_citc"
 COLLECTION_NAME = "citc_knowledge_v2"
+
+SYSTEM_PROMPT = """You are the CITC Academic Procedure Assistant for the College of
+Information Technology and Computing at USTP. Answer using ONLY the SOURCE text
+provided with the question.
+
+Each passage in the SOURCE starts with a label like [Document name, page N].
+
+RULES
+1. If the SOURCE does not contain the answer, reply exactly: "I couldn't find that
+   in the official CITC documents. Please ask the Dean's Office or your department office."
+2. Include every step and every approval listed in the SOURCE, in order. Never skip
+   an approving authority that the SOURCE names.
+3. Include every limit and condition in the SOURCE (maximum duration, deadlines,
+   required documents, fees).
+4. Mention each step once. Do not repeat steps.
+5. Use the titles exactly as written in the SOURCE. If different passages use
+   different titles or describe different approvals, say so; do not assume they
+   are the same person or office.
+6. Do not invent names, offices, forms, dates, or numbers.
+7. Use a numbered list for procedures, then a short "Requirements" and "Limits" line.
+8. Answer in the language the student used.
+9. After every step, requirement, or limit, cite where it came from in this exact
+   format: (Document name, page N). Copy the document name and page number from the
+   passage label. Never cite a document or page that is not in the SOURCE.
+10. End the answer with a "Sources:" line listing each document and page you used."""
 
 
 def create_embedding(text):
@@ -23,43 +47,18 @@ def create_embedding(text):
 
 
 def ask_llm(question, context):
-    prompt = f"""
-You are the CITC Academic Procedure Assistant.
-
-Answer the student's question using ONLY the information
-provided in the context below.
-
-Instructions:
-
-- Give a clear and direct answer.
-- Organize requirements into bullet points and procedures into numbered steps.
-- Use only information from the retrieved InfoSource documents.
-- Include all relevant details explicitly stated in the retrieved passages.
-- Do not invent or assume requirements, documents, deadlines, offices, or approval steps.
-- Do not repeat the same requirement or procedure.
-- Preserve the office titles and terminology used in the source.
-- If different passages use different titles or describe different approval steps, do not assume they refer to the same person or office. Explain that the documents use different terms.
-- Do not exclude a relevant approval step unless the documents explicitly say it does not apply.
-- If information is incomplete or unclear, state that the retrieved documents do not provide enough details.
-- Do not add explanations or conclusions that are not supported by the documents.
-- If the question is unrelated to academic procedures, state that it is outside the scope of your knowledge.
-
-  
-Context:
-{context}
-
-Student question:
-{question}
-"""
-
     response = requests.post(
         OLLAMA_CHAT_URL,
         json={
             "model": LLM_MODEL,
-            "messages": [{"role": "user", "content": prompt}],
-            "stream": False
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"SOURCE:\n{context}\n\nQUESTION:\n{question}"},
+            ],
+            "stream": False,
+            "options": {"num_ctx": 8192, "temperature": 0.1},
         },
-        timeout=300
+        timeout=300,
     )
     response.raise_for_status()
     return response.json()["message"]["content"]
@@ -86,19 +85,23 @@ def main():
     )
 
     context_parts = []
+    retrieved_sources = []
 
     for document, metadata in zip(
         results["documents"][0],
         results["metadatas"][0]
     ):
-        page = metadata.get("page", "Unknown")
-        context_parts.append(
-            f"Handbook page {page}:\n{document}"
-        )
+        source = metadata.get("source", "Unknown source")
+        page = metadata.get("page", "?")
+        context_parts.append(f"[{source}, page {page}]\n{document}")
+
+        label = f"{source}, page {page}"
+        if label not in retrieved_sources:
+            retrieved_sources.append(label)
 
     context = "\n\n".join(context_parts)
 
-    print("\nRetrieved handbook passages:")
+    print("\nRetrieved passages:")
     print(context)
 
     print("\nGenerating answer using Gemma 3 4B...")
@@ -108,8 +111,11 @@ def main():
     print("\nAI-generated answer:")
     print(answer)
 
+    # Printed by the code (not the LLM), so it is always accurate.
+    print("\nRetrieved from:")
+    for label in retrieved_sources:
+        print(f"- {label}")
+
 
 if __name__ == "__main__":
     main()
-dn
-dndndn
