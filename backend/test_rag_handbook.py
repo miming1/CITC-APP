@@ -1,5 +1,7 @@
-import requests
+import sys
+
 import chromadb
+import requests
 
 OLLAMA_EMBED_URL = "http://localhost:11434/api/embed"
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
@@ -10,6 +12,15 @@ LLM_MODEL = "gemma3:4b"
 CHROMA_PATH = "./chroma_citc"
 COLLECTION_NAME = "citc_knowledge_v2"
 
+N_RESULTS = 5
+NUM_CTX = 8192
+TEMPERATURE = 0.1
+
+DEFAULT_QUESTION = (
+    "What are the requirements and procedures "
+    "for applying for a leave of absence?"
+)
+
 SYSTEM_PROMPT = """You are the CITC Academic Procedure Assistant for the College of
 Information Technology and Computing at USTP. Answer using ONLY the SOURCE text
 provided with the question.
@@ -19,6 +30,7 @@ Each passage in the SOURCE starts with a label like [Document name, page N].
 RULES
 1. If the SOURCE does not contain the answer, reply exactly: "I couldn't find that
    in the official CITC documents. Please ask the Dean's Office or your department office."
+   In that case, do not add citations or a Sources line.
 2. Include every step and every approval listed in the SOURCE, in order. Never skip
    an approving authority that the SOURCE names.
 3. Include every limit and condition in the SOURCE (maximum duration, deadlines,
@@ -32,15 +44,14 @@ RULES
 8. Answer in the language the student used.
 9. After every step, requirement, or limit, cite where it came from in this exact
    format: (Document name, page N). Copy the document name and page number from the
-   passage label. Never cite a document or page that is not in the SOURCE.
-10. End the answer with a "Sources:" line listing each document and page you used."""
+   passage label. Never cite a document or page that is not in the SOURCE."""
 
 
 def create_embedding(text):
     response = requests.post(
         OLLAMA_EMBED_URL,
         json={"model": EMBEDDING_MODEL, "input": text},
-        timeout=120
+        timeout=120,
     )
     response.raise_for_status()
     return response.json()["embeddings"][0]
@@ -56,7 +67,7 @@ def ask_llm(question, context):
                 {"role": "user", "content": f"SOURCE:\n{context}\n\nQUESTION:\n{question}"},
             ],
             "stream": False,
-            "options": {"num_ctx": 8192, "temperature": 0.1},
+            "options": {"num_ctx": NUM_CTX, "temperature": TEMPERATURE},
         },
         timeout=300,
     )
@@ -65,46 +76,57 @@ def ask_llm(question, context):
 
 
 def main():
+    # Optional: python test_rag_handbook.py "your question here"
+    question = " ".join(sys.argv[1:]).strip() or DEFAULT_QUESTION
+
     client = chromadb.PersistentClient(path=CHROMA_PATH)
     collection = client.get_collection(name=COLLECTION_NAME)
-
-    question = (
-        "What are the requirements and procedures "
-        "for applying for a leave of absence?"
-    )
 
     print("Student question:")
     print(question)
 
-    question_embedding = create_embedding(question)
+    try:
+        question_embedding = create_embedding(question)
+    except requests.exceptions.ConnectionError:
+        print("\nCould not reach Ollama. Is it running? (try: ollama serve)")
+        return
 
     results = collection.query(
         query_embeddings=[question_embedding],
-        n_results=5,
-        include=["documents", "metadatas"]
+        n_results=N_RESULTS,
+        include=["documents", "metadatas", "distances"],
     )
 
     context_parts = []
     retrieved_sources = []
 
-    for document, metadata in zip(
-        results["documents"][0],
-        results["metadatas"][0]
+    print("\nRetrieved passages:")
+    print("=" * 60)
+
+    for i, (document, metadata, distance) in enumerate(
+        zip(
+            results["documents"][0],
+            results["metadatas"][0],
+            results["distances"][0],
+        ),
+        start=1,
     ):
         source = metadata.get("source", "Unknown source")
         page = metadata.get("page", "?")
-        context_parts.append(f"[{source}, page {page}]\n{document}")
-
         label = f"{source}, page {page}"
+
+        print(f"\nResult {i}  [{label}]  (distance: {distance:.3f})")
+        print(document)
+        print("-" * 60)
+
+        context_parts.append(f"[{label}]\n{document}")
+
         if label not in retrieved_sources:
             retrieved_sources.append(label)
 
     context = "\n\n".join(context_parts)
 
-    print("\nRetrieved passages:")
-    print(context)
-
-    print("\nGenerating answer using Gemma 3 4B...")
+    print(f"\nGenerating answer using {LLM_MODEL}...")
 
     answer = ask_llm(question, context)
 
