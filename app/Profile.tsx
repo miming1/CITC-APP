@@ -34,6 +34,10 @@ const PROGRAMS = [
     value: "Information Technology",
   },
   {
+    label: "Master of Information Technology (MIT)",
+    value: "Master of Information Technology (MIT)",
+  },
+  {
     label: "Technology Communication Management",
     value: "Technology Communication Management",
   },
@@ -166,7 +170,6 @@ export default function EditProfile() {
       return;
     }
 
-    setSaving(true);
     setMessage("");
 
     if (isStudent) {
@@ -180,6 +183,8 @@ export default function EditProfile() {
         return;
       }
     }
+
+    setSaving(true);
 
     try {
       const res = await fetch(
@@ -340,6 +345,7 @@ export default function EditProfile() {
 
           <TextInput
             value={form.id_number}
+            onFocus={() => handleChange("id_number", "")}
             onChangeText={(text) =>
               handleChange(
                 "id_number",
@@ -367,6 +373,7 @@ export default function EditProfile() {
 
           <TextInput
             value={form.email}
+            onFocus={() => handleChange("email", "")}
             keyboardType="email-address"
             onChangeText={(text) =>
               handleChange("email", text)
@@ -394,6 +401,7 @@ export default function EditProfile() {
 
               <TextInput
                 value={form.first_name}
+                onFocus={() => handleChange("first_name", "")}
                 onChangeText={(text) =>
                   handleChange("first_name", text)
                 }
@@ -419,6 +427,7 @@ export default function EditProfile() {
 
               <TextInput
                 value={form.last_name}
+                onFocus={() => handleChange("last_name", "")}
                 onChangeText={(text) =>
                   handleChange("last_name", text)
                 }
@@ -476,6 +485,7 @@ export default function EditProfile() {
           <TextInput
             secureTextEntry
             value={password}
+            onFocus={() => setPassword("")}
             onChangeText={setPassword}
             placeholder="Leave empty to keep current password"
             placeholderTextColor={
