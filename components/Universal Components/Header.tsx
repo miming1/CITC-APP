@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -11,6 +12,7 @@ import {
   Text,
   TouchableOpacity,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -18,7 +20,9 @@ import { ENDPOINTS } from "@/constants/api";
 import { Colors } from "@/constants/theme";
 import { getToken } from "@/lib/auth";
 import { useMe } from "@/lib/roles";
+import { useThemeMode } from "@/lib/themeMode";
 
+// Props are unchanged, so no page needs editing.
 interface HeaderProps {
   title: string;
   showBack?: boolean;
@@ -28,35 +32,39 @@ interface HeaderProps {
   showGreeting?: boolean;
 }
 
-type MenuItem = {
+type NavItem = {
   label: string;
   route: string;
   icon: keyof typeof Ionicons.glyphMap;
   description: string;
+  /** Shown directly in the desktop top bar (others go under the profile menu). */
+  primary?: boolean;
   roles?: number[]; // if set, only these roles see the item
 };
 
-const STUDENT_MENU_ITEMS: MenuItem[] = [
-  { label: "Dashboard", route: "/UserDashboard", icon: "home-outline", description: "Go to your dashboard overview" },
-  { label: "Notifications", route: "/Notifications", icon: "notifications-outline", description: "View your notifications" },
-  { label: "Processes", route: "/ProcedurePage", icon: "document-text-outline", description: "Browse academic procedures" },
-  { label: "Frequently Asked Questions", route: "/FAQPage", icon: "help-circle-outline", description: "Find answers to common questions" },
-  { label: "Form Submission Progress", route: "/ActiveRequests", icon: "time-outline", description: "Track requests currently in progress" },
-  { label: "Submission History", route: "/SubmissionHistory", icon: "archive-outline", description: "View Approved and rejected submissions" },
+const STUDENT_ITEMS: NavItem[] = [
+  { label: "Home", route: "/UserDashboard", icon: "home-outline", description: "Your dashboard overview", primary: true },
+  { label: "Procedures", route: "/ProcedurePage", icon: "document-text-outline", description: "Browse academic procedures", primary: true },
+  { label: "FAQs", route: "/FAQPage", icon: "help-circle-outline", description: "Find answers to common questions", primary: true },
+  { label: "My Requests", route: "/ActiveRequests", icon: "time-outline", description: "Track requests in progress", primary: true },
+  { label: "Submission History", route: "/SubmissionHistory", icon: "archive-outline", description: "Approved and rejected submissions" },
   { label: "Profile", route: "/Profile", icon: "person-circle-outline", description: "Manage your account details" },
 ];
 
-const ADMIN_MENU_ITEMS: MenuItem[] = [
-  { label: "Dashboard", route: "/AdminDashboard", icon: "home-outline", description: "Go to your dashboard overview" },
-  { label: "Processes", route: "/ProcedurePage", icon: "document-text-outline", description: "View academic procedures" },
-  { label: "Frequently Asked Questions", route: "/FAQPage", icon: "help-circle-outline", description: "View frequently asked questions" },
-  { label: "Active Submissions", route: "/ActiveRequests", icon: "time-outline", description: "Review documents currently awaiting action" },
-  { label: "Transaction History", route: "/AdminTransHis", icon: "archive-outline", description: "View Approved and finalized transactions" },
+const ADMIN_ITEMS: NavItem[] = [
+  { label: "Home", route: "/AdminDashboard", icon: "home-outline", description: "Your dashboard overview", primary: true },
+  { label: "Procedures", route: "/ProcedurePage", icon: "document-text-outline", description: "View academic procedures", primary: true },
+  { label: "FAQs", route: "/FAQPage", icon: "help-circle-outline", description: "View frequently asked questions", primary: true },
+  { label: "Active Submissions", route: "/ActiveRequests", icon: "time-outline", description: "Documents awaiting action", primary: true },
+  { label: "Transaction History", route: "/AdminTransHis", icon: "archive-outline", description: "Approved and finalized transactions" },
   { label: "Manage Accounts", route: "/manage-accounts", icon: "people-outline", description: "Create and manage accounts", roles: [2, 3, 4] },
   { label: "Profile", route: "/Profile", icon: "person-circle-outline", description: "Manage your account details" },
 ];
 
 const RETURNING_GREETINGS = ["Welcome back", "Hello", "Good to see you", "Great to have you back"];
+
+const DESKTOP_BREAKPOINT = 1024;
+const HEADER_MAX_WIDTH = 1200;
 
 export default function Header({
   title,
@@ -66,8 +74,16 @@ export default function Header({
   showGreeting = false,
 }: HeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
+  const isDark = colorScheme === "dark";
+  const { toggle } = useThemeMode();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
+
+  // Navy on light, gold on dark: the accent stays readable in both modes.
+  const accent = isDark ? Colors.dark.tint2 : Colors.light.tint;
 
   // Any staff-side role (2..6) gets the admin menu
   const isAdmin = Number(roleId) >= 2 || adminMode === "true";
@@ -75,13 +91,16 @@ export default function Header({
   const me = useMe();
   const myRole: number | undefined = me?.role_id;
 
-  const menuItems = (isAdmin ? ADMIN_MENU_ITEMS : STUDENT_MENU_ITEMS).filter(
+  const items = (isAdmin ? ADMIN_ITEMS : STUDENT_ITEMS).filter(
     (i) => !i.roles || (myRole !== undefined && i.roles.includes(myRole))
   );
+  const primaryItems = items.filter((i) => i.primary);
+  // Desktop: only the non-primary items live in the profile menu. Mobile: everything.
+  const menuItems = isDesktop ? items.filter((i) => !i.primary) : items;
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
-  const [hoveredRoute, setHoveredRoute] = useState<string | null>(null);
+  const [hasUnread, setHasUnread] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const [studentName, setStudentName] = useState("");
   const [isNewUser, setIsNewUser] = useState(false);
@@ -89,7 +108,7 @@ export default function Header({
     Math.floor(Math.random() * RETURNING_GREETINGS.length)
   );
 
-  const slideAnim = useRef(new Animated.Value(-20)).current;
+  const slideAnim = useRef(new Animated.Value(-12)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
   const checkNotifications = useCallback(async () => {
@@ -101,16 +120,16 @@ export default function Header({
       });
       if (!response.ok) return;
       const data = await response.json();
-      setHasUnreadNotifications(data.some((item: any) => !item.is_read));
+      setHasUnread(Array.isArray(data) && data.some((item: any) => !item.is_read));
     } catch (error) {
       console.log("Notification fetch error:", error);
     }
   }, [isAdmin]);
 
+  // Check on page change so the bell dot stays accurate.
   useEffect(() => {
-    if (!menuOpen || isAdmin) return;
     checkNotifications();
-  }, [menuOpen, isAdmin, checkNotifications]);
+  }, [checkNotifications, pathname]);
 
   useEffect(() => {
     if (isAdmin || !showGreeting) return;
@@ -139,67 +158,142 @@ export default function Header({
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: menuOpen ? 1 : 0,
-        duration: menuOpen ? 220 : 180,
+        duration: menuOpen ? 180 : 140,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(slideAnim, {
-        toValue: menuOpen ? 0 : -20,
-        duration: menuOpen ? 220 : 180,
+        toValue: menuOpen ? 0 : -12,
+        duration: menuOpen ? 180 : 140,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
     ]).start();
+    if (!menuOpen) setHovered(null);
   }, [menuOpen]);
 
-  useEffect(() => {
-    if (!menuOpen) setHoveredRoute(null);
-  }, [menuOpen]);
-
-  const handleNavigation = (route: string) => {
+  const go = (route: string, extra?: Record<string, string>) => {
     setMenuOpen(false);
     router.push({
       pathname: route as any,
       params: {
         roleId: isAdmin ? "2" : "1",
         ...(adminMode ? { admin_mode: adminMode } : {}),
+        ...(extra ?? {}),
       },
     });
   };
 
-  const styles = createStyles(theme);
-  const lineColor = menuOpen ? "#EBA937" : "#FFFFFF";
+  const isActive = (route: string) =>
+    pathname?.toLowerCase() === route.toLowerCase();
 
   const greeting = isNewUser ? "Welcome" : RETURNING_GREETINGS[greetingIndex];
   const displayTitle =
     showGreeting && !isAdmin ? `${greeting}, ${studentName || "User"}!` : title;
 
+  const styles = createStyles(theme, isDark, accent);
+
   return (
     <>
-      <View style={styles.container}>
-        {showBack ? (
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.8}>
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.backButton} />
-        )}
-        <Text style={styles.title} numberOfLines={1}>
-          {displayTitle}
-        </Text>
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => setMenuOpen((prev) => !prev)}
-          style={styles.menuButton}
-        >
-          <View style={styles.menuIconWrapper}>
-            <View style={[styles.menuLineFull, { backgroundColor: lineColor }]} />
-            <View style={[styles.menuLineShort, { backgroundColor: lineColor }]} />
-            <View style={[styles.menuLineFull, { backgroundColor: lineColor }]} />
+      <View style={styles.bar}>
+        <View style={styles.inner}>
+          {/* LEFT: back (or brand mark) + title */}
+          <View style={styles.left}>
+            {showBack ? (
+              <Pressable
+                onPress={() => router.back()}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+                style={(s: any) => [styles.iconBtn, s.hovered && styles.iconBtnHover]}
+              >
+                <Ionicons name="arrow-back" size={20} color={theme.text} />
+              </Pressable>
+            ) : (
+              <Image
+                source={require("../../assets/images/citc-logo.png")}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            )}
+            <Text style={styles.title} numberOfLines={1}>
+              {displayTitle}
+            </Text>
           </View>
-        </TouchableOpacity>
+
+          {/* CENTER: primary navigation (desktop only) */}
+          {isDesktop && (
+            <View style={styles.nav}>
+              {primaryItems.map((item) => {
+                const active = isActive(item.route);
+                return (
+                  <Pressable
+                    key={item.route}
+                    onPress={() => go(item.route)}
+                    accessibilityRole="link"
+                    accessibilityLabel={item.label}
+                    style={(s: any) => [
+                      styles.navItem,
+                      s.hovered && !active && styles.navItemHover,
+                      active && styles.navItemActive,
+                    ]}
+                  >
+                    <Text style={[styles.navText, active && styles.navTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {/* RIGHT: actions */}
+          <View style={styles.right}>
+            <Pressable
+              onPress={toggle}
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              style={(s: any) => [styles.iconBtn, s.hovered && styles.iconBtnHover]}
+            >
+              <Ionicons
+                name={isDark ? "sunny-outline" : "moon-outline"}
+                size={20}
+                color={theme.text}
+              />
+            </Pressable>
+
+            {!isAdmin && (
+              <Pressable
+                onPress={() => go("/Notifications")}
+                accessibilityRole="button"
+                accessibilityLabel={hasUnread ? "Notifications, unread" : "Notifications"}
+                style={(s: any) => [styles.iconBtn, s.hovered && styles.iconBtnHover]}
+              >
+                <Ionicons name="notifications-outline" size={20} color={theme.text} />
+                {hasUnread && <View style={styles.dot} />}
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={() => setMenuOpen((p) => !p)}
+              accessibilityRole="button"
+              accessibilityLabel={isDesktop ? "Account menu" : "Open menu"}
+              style={(s: any) => [
+                styles.iconBtn,
+                s.hovered && styles.iconBtnHover,
+                menuOpen && styles.iconBtnOpen,
+              ]}
+            >
+              <Ionicons
+                name={isDesktop ? "person-circle-outline" : "menu"}
+                size={isDesktop ? 24 : 22}
+                color={menuOpen ? accent : theme.text}
+              />
+            </Pressable>
+          </View>
+        </View>
       </View>
 
+      {/* DROPDOWN */}
       <Modal
         transparent
         visible={menuOpen}
@@ -214,44 +308,49 @@ export default function Header({
             ]}
           >
             {menuItems.map((item) => {
-              const isHovered = hoveredRoute === item.route;
+              const active = isActive(item.route);
               return (
                 <Pressable
-                  key={item.label}
-                  style={styles.menuItem}
-                  onPress={() => handleNavigation(item.route)}
-                  onHoverIn={() => setHoveredRoute(item.route)}
-                  onHoverOut={() => setHoveredRoute(null)}
+                  key={item.route}
+                  onPress={() => go(item.route)}
+                  onHoverIn={() => setHovered(item.route)}
+                  onHoverOut={() => setHovered(null)}
+                  style={[
+                    styles.menuItem,
+                    (hovered === item.route || active) && styles.menuItemHover,
+                  ]}
                 >
-                  <View style={styles.menuIconContainer}>
-                    <Ionicons name={item.icon} size={20} color="#4d57af" />
-                    {item.route === "/Notifications" && hasUnreadNotifications && (
-                      <View style={styles.notificationDot} />
-                    )}
-                  </View>
-                  <View style={styles.menuTextContainer}>
-                    <Text style={styles.menuText}>{item.label}</Text>
-                    {Platform.OS === "web" && isHovered && (
-                      <Text style={styles.menuDescription} numberOfLines={1}>
+                  <Ionicons
+                    name={item.icon}
+                    size={20}
+                    color={active ? accent : theme.icon}
+                  />
+                  <View style={styles.menuTextWrap}>
+                    <Text style={[styles.menuText, active && { color: accent }]}>
+                      {item.label}
+                    </Text>
+                    {Platform.OS === "web" && hovered === item.route && (
+                      <Text style={styles.menuDesc} numberOfLines={1}>
                         {item.description}
                       </Text>
                     )}
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={theme.icon} />
                 </Pressable>
               );
             })}
-            <View style={styles.separator} />
+
+            {menuItems.length > 0 && <View style={styles.separator} />}
+
             <TouchableOpacity
-              style={styles.logoutButton}
+              style={styles.logout}
               activeOpacity={0.8}
               onPress={() => {
                 setMenuOpen(false);
                 router.replace("/");
               }}
             >
-              <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
-              <Text style={styles.logoutText}>Logout</Text>
+              <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+              <Text style={styles.logoutText}>Log out</Text>
             </TouchableOpacity>
           </Animated.View>
         </Pressable>
@@ -260,64 +359,117 @@ export default function Header({
   );
 }
 
-const createStyles = (theme: typeof Colors.light) =>
+const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: string) =>
   StyleSheet.create({
-    container: {
-      height: 60,
-      backgroundColor: theme.tint,
+    bar: {
+      backgroundColor: theme.background,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.border,
+      paddingHorizontal: 16,
+      zIndex: 10,
+    },
+    inner: {
+      height: 64,
+      width: "100%",
+      maxWidth: HEADER_MAX_WIDTH,
+      alignSelf: "center",
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 16,
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.12,
-      shadowRadius: 6,
-      elevation: 6,
+      gap: 12,
     },
-    backButton: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center" },
-    title: { flex: 1, textAlign: "center", color: "#FFFFFF", fontSize: 19, fontWeight: "700", marginHorizontal: 12 },
-    menuButton: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center" },
-    menuIconWrapper: { width: 20, height: 16, justifyContent: "space-between" },
-    menuLineFull: { width: 30, height: 2.8, borderRadius: 999 },
-    menuLineShort: { width: 20, height: 2.8, borderRadius: 999, alignSelf: "center", marginLeft: 10 },
-    overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.20)", alignItems: "flex-end" },
-    dropdown: {
-      marginTop: 66,
-      marginRight: 12,
-      width: 285,
-      backgroundColor: theme.background,
-      borderRadius: 18,
+    left: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      flexShrink: 1,
+      flexGrow: 1,
+      minWidth: 0,
+    },
+    logo: {
+      width: 38,
+      height: 38,
+      borderRadius: 10,
+    },
+    title: {
+      flexShrink: 1,
+      color: theme.text,
+      fontSize: 18,
+      fontWeight: "700",
+    },
+
+    nav: { flexDirection: "row", alignItems: "center", gap: 4 },
+    navItem: {
+      paddingHorizontal: 14,
+      height: 64,
+      justifyContent: "center",
+      borderBottomWidth: 3,
+      borderBottomColor: "transparent",
+    },
+    navItemHover: { backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(18,23,95,0.04)" },
+    navItemActive: { borderBottomColor: accent },
+    navText: { fontSize: 14, fontWeight: "600", color: theme.icon },
+    navTextActive: { color: theme.text, fontWeight: "700" },
+
+    right: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 },
+    iconBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
       borderWidth: 1,
       borderColor: theme.border,
-      overflow: "hidden",
-      elevation: 12,
+      backgroundColor: "transparent",
     },
-    menuItem: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingVertical: 15 },
-    menuIconContainer: { width: 34, alignItems: "center", justifyContent: "center" },
-    notificationDot: {
+    iconBtnHover: { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#F1F5F9" },
+    iconBtnOpen: { borderColor: accent },
+    dot: {
       position: "absolute",
-      right: 2,
-      top: 0,
+      top: 8,
+      right: 9,
       width: 9,
       height: 9,
       borderRadius: 5,
       backgroundColor: "#EF4444",
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: theme.background,
     },
-    menuTextContainer: { flex: 1, marginLeft: 8, justifyContent: "center" },
-    menuText: { fontSize: 15, fontWeight: "600", color: theme.text },
-    menuDescription: { fontSize: 11, color: theme.icon, marginTop: 2 },
-    separator: { height: 1, backgroundColor: theme.border, marginHorizontal: 14 },
-    logoutButton: {
+
+    overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.25)", alignItems: "flex-end" },
+    dropdown: {
+      marginTop: 72,
+      marginRight: 12,
+      width: 270,
+      backgroundColor: theme.background,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: theme.border,
+      overflow: "hidden",
+      paddingTop: 6,
+      elevation: 12,
+      shadowColor: "#000",
+      shadowOpacity: 0.15,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 },
+    },
+    menuItem: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
-      margin: 14,
+      gap: 12,
+      paddingHorizontal: 16,
       paddingVertical: 13,
-      borderRadius: 14,
-      backgroundColor: theme.tint,
     },
-    logoutText: { marginLeft: 8, color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
+    menuItemHover: { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#F1F5F9" },
+    menuTextWrap: { flex: 1 },
+    menuText: { fontSize: 15, fontWeight: "600", color: theme.text },
+    menuDesc: { fontSize: 11, color: theme.icon, marginTop: 2 },
+    separator: { height: 1, backgroundColor: theme.border, marginVertical: 6 },
+    logout: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    logoutText: { fontSize: 15, fontWeight: "700", color: "#DC2626" },
   });

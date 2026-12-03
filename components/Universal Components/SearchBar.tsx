@@ -22,6 +22,8 @@ interface SearchBarProps {
   onChangeText?: (text: string) => void;
   suggestions?: string[];
   onSelectSuggestion?: (item: string) => void;
+  /** Max width in px. Default 720 so the bar never stretches across a wide screen. Pass a big number for full width. */
+  maxWidth?: number;
 }
 
 export default function SearchBar({
@@ -31,6 +33,7 @@ export default function SearchBar({
   onChangeText,
   suggestions = [],
   onSelectSuggestion,
+  maxWidth = 720,
 }: SearchBarProps) {
   const [internalQuery, setInternalQuery] = useState("");
   const [isFocused, setIsFocused] = useState(false);
@@ -51,8 +54,7 @@ export default function SearchBar({
     if (!isControlled) setInternalQuery("");
     onChangeText?.("");
     // Deliberately NOT calling onSearch here. Clearing the box should only
-    // clear it — it shouldn't resubmit/navigate as if Enter was pressed,
-    // which is what was causing the X button to jump to Search Results.
+    // clear it, not navigate as if Enter was pressed.
   };
 
   const matches =
@@ -70,37 +72,35 @@ export default function SearchBar({
     if (onSelectSuggestion) {
       onSelectSuggestion(item);
     } else {
-      // No dedicated handler wired up — fall back to behaving like the
-      // user typed it and hit search, so this still works without any
-      // extra plumbing on the caller's side.
       onSearch?.(item);
     }
   };
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { maxWidth }]}>
       <View
         style={[
           styles.container,
           {
             backgroundColor: isDark ? "#1F2937" : "#F8FAFC",
-            borderColor: colors.border,
+            // Gold ring while typing = clear "this is active" feedback, in-palette.
+            borderColor: isFocused ? colors.tint2 : colors.border,
           },
         ]}
       >
-        {/* Search Icon */}
+        {/* Search Icon: palette gold tile (was off-palette blue) */}
         <View
           style={[
             styles.iconContainer,
             {
-              backgroundColor: isDark ? "#172554" : "#DBEAFE",
+              backgroundColor: isDark ? "rgba(235,169,55,0.16)" : "#FEF3C7",
             },
           ]}
         >
           <Ionicons
             name="search"
             size={20}
-            color={isDark ? "#93C5FD" : colors.tint}
+            color={isDark ? colors.tint2 : colors.tint}
           />
         </View>
 
@@ -109,8 +109,6 @@ export default function SearchBar({
           style={[
             styles.input,
             { color: colors.text },
-            // Removes the browser's default focus outline/box on web —
-            // the native blinking caret is left as the only focus cue.
             Platform.OS === "web" && ({ outlineStyle: "none" } as any),
           ]}
           placeholder={placeholder}
@@ -119,8 +117,7 @@ export default function SearchBar({
           onChangeText={handleChange}
           onFocus={() => setIsFocused(true)}
           onBlur={() => {
-            // Short delay so a tap on a suggestion below has a chance to
-            // register before the dropdown disappears out from under it.
+            // Short delay so a tap on a suggestion has time to register.
             setTimeout(() => setIsFocused(false), 150);
           }}
           onSubmitEditing={() => onSearch?.(query)}
@@ -134,11 +131,12 @@ export default function SearchBar({
             onPress={clearSearch}
             activeOpacity={0.7}
             style={styles.clearButton}
+            accessibilityLabel="Clear search"
           >
             <Ionicons
               name="close-circle"
               size={22}
-              color={isDark ? "#93C5FD" : colors.icon}
+              color={isDark ? colors.tint2 : colors.icon}
             />
           </TouchableOpacity>
         )}
@@ -184,20 +182,18 @@ export default function SearchBar({
 }
 
 const styles = StyleSheet.create({
-  // NOTE: no marginTop / marginHorizontal / marginBottom here anymore.
-  // Positioning is now the calling page's responsibility (via its own
-  // container style) instead of being baked into this component — that
-  // mismatch was why the bar sat differently on every screen.
+  // Positioning (margins) is the calling page's job.
   wrapper: {
     position: "relative",
     zIndex: 20,
+    width: "100%",
   },
 
   container: {
     flexDirection: "row",
     alignItems: "center",
 
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderRadius: 18,
 
     paddingHorizontal: 14,
@@ -206,10 +202,7 @@ const styles = StyleSheet.create({
     shadowColor: "#000",
     shadowOpacity: 0.06,
     shadowRadius: 6,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
 
     elevation: 2,
   },

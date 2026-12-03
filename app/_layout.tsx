@@ -7,6 +7,7 @@ import "react-native-reanimated";
 
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { AuthProvider } from "../lib/auth-context";
+import "../lib/themeMode"; // light/dark toggle support (must load early)
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
