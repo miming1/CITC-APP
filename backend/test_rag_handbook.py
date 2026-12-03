@@ -18,8 +18,9 @@ LLM_MODEL = "gemma3:4b"
 CHROMA_PATH = "./chroma_citc"
 COLLECTION_NAME = "citc_knowledge_v2"
 
-# How many chunks are handed to Gemma.
-N_RESULTS = 5
+# How many chunks are handed to Gemma. Raised to 8 so related passages
+# (like the DS and TCM interview) are less likely to be pushed out by noise.
+N_RESULTS = 8
 
 # Gemma's "desk size". Too small and the oldest text gets cut off.
 NUM_CTX = 8192
@@ -35,6 +36,11 @@ TITLE_GLOSSARY = (
     "In these documents, \"Department Chair\", \"Chairman\", and "
     "\"Department Head\" all refer to the same role."
 )
+
+# Source matching: a passage counts as "used" when the answer shares a run
+# of at least this many words with it. The second number is a fallback for
+# when Gemma paraphrased too much for the first one to match.
+MATCH_WORDS = (8, 5)
 
 DEFAULT_QUESTION = (
     "What are the requirements and procedures "
@@ -55,13 +61,12 @@ def build_system_prompt():
 Information Technology and Computing at USTP. Answer using ONLY the SOURCE text
 provided with the question.
 
-The SOURCE is a set of numbered passages. Each starts with a label such as
-"PASSAGE 2" followed by the document name and page.
+The SOURCE is a set of passages. Each starts with a label in brackets that holds
+the document name and page.
 
 RULES
 1. If the SOURCE does not contain the answer, reply exactly: "I couldn't find that
    in the official CITC documents. Please ask the Dean's Office or your department office."
-   In that case, do not add a "Passages used" line.
 2. Some passages may not be about the question. Ignore those.
 3. The USTP Student Handbook is the official policy. The interview documents describe
    how each department handles the process. Combine them into ONE list of steps. If
@@ -72,13 +77,14 @@ RULES
 6. Include every limit and condition in the SOURCE (maximum duration, deadlines,
    required documents, fees).
 7. Mention each step once. Do not repeat a step in another section.
-8. Do not invent names, offices, forms, dates, or numbers.
-9. Format: a numbered list of steps, then a short "Requirements" list, then a
-   short "Limits" list. Do not add any other sections.
-10. Answer in the language the student used.
-11. On the very last line, write "Passages used:" followed by the numbers of the
-    passages whose information you used, separated by commas. For example:
-    Passages used: 2, 4"""
+8. Do not put reasons, examples, or background information in the numbered list.
+   The numbered list is only for actions the student or an office must take.
+9. Do not invent names, offices, forms, dates, or numbers.
+10. Format: a numbered list of steps, then a short "Requirements" list, then a
+    short "Limits" list. Do not add any other sections.
+11. Do not write the bracket labels, document names, or page numbers in your answer.
+    The sources are added automatically afterwards.
+12. Answer in the language the student used."""
 
 
 # ==========================================
@@ -120,36 +126,33 @@ def ask_llm(question, context):
 
 
 # ==========================================
-# 5. TURN PASSAGE NUMBERS INTO A SOURCE LINE
+# 5. FIND WHICH PASSAGES THE ANSWER CAME FROM
 # ==========================================
 
-PASSAGES_LINE = re.compile(r"^.*passages?\s+used.*$", re.IGNORECASE | re.MULTILINE)
+def word_runs(text, n):
+    """Every run of n consecutive words in the text (lowercase, no punctuation)."""
+    words = re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
 
 
-def split_answer_and_sources(answer, passage_labels):
+def find_sources(answer, passages, labels):
     """
-    Gemma ends with "Passages used: 1, 4". This removes that line and turns
-    the numbers into real document names and pages taken from the metadata,
-    so the final source line can never contain a made-up name.
+    A passage counts as used when the answer copies a long run of words
+    from it. The result comes from the real metadata labels, so it can
+    never contain a made-up document name or page number.
     """
-    matches = list(PASSAGES_LINE.finditer(answer))
+    for n in MATCH_WORDS:
+        answer_runs = word_runs(answer, n)
+        used = []
 
-    if not matches:
-        return answer.strip(), []
+        for text, label in zip(passages, labels):
+            if answer_runs & word_runs(text, n) and label not in used:
+                used.append(label)
 
-    last = matches[-1]
-    numbers = [int(n) for n in re.findall(r"\d+", last.group(0))]
+        if used:
+            return used
 
-    cleaned = (answer[:last.start()] + answer[last.end():]).strip()
-
-    sources = []
-    for n in numbers:
-        if 1 <= n <= len(passage_labels):
-            label = passage_labels[n - 1]
-            if label not in sources:
-                sources.append(label)
-
-    return cleaned, sources
+    return []
 
 
 # ==========================================
@@ -185,7 +188,8 @@ def main():
     )
 
     context_parts = []
-    passage_labels = []
+    passages = []
+    labels = []
 
     print("\nRetrieved passages:")
     print("=" * 60)
@@ -207,10 +211,11 @@ def main():
         print(document)
         print("-" * 60)
 
-        context_parts.append(f"PASSAGE {i} ({label}):\n{document}")
-        passage_labels.append(label)
+        context_parts.append(f"[{label}]\n{document}")
+        passages.append(document)
+        labels.append(label)
 
-    if not passage_labels:
+    if not labels:
         print("\nNo passages were retrieved.")
         return
 
@@ -221,20 +226,23 @@ def main():
     # ------------------------------------------
     print(f"\nGenerating answer using {LLM_MODEL}...")
 
-    raw_answer = ask_llm(question, context)
+    answer = ask_llm(question, context).strip()
 
     # ------------------------------------------
     # 6d. Show the answer with a verified source line
     # ------------------------------------------
-    answer, sources = split_answer_and_sources(raw_answer, passage_labels)
-
     print("\nAI-generated answer:")
     print(answer)
 
+    if "couldn't find that" in answer.lower():
+        return
+
+    sources = find_sources(answer, passages, labels)
+
     if sources:
         print("\nSource: " + ", ".join(f"({s})" for s in sources))
-    elif "couldn't find that" not in answer.lower():
-        print("\n[WARNING] Gemma did not report which passages it used.")
+    else:
+        print("\n[WARNING] Could not match the answer to any retrieved passage.")
 
 
 if __name__ == "__main__":
