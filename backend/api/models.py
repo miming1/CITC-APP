@@ -382,3 +382,54 @@ class RequestDocuments(models.Model):
 
     class Meta:
         db_table = "request_documents"
+
+
+class DeactivationRequests(models.Model):
+
+    STATUS_PENDING = "Pending"
+    STATUS_APPROVED = "Approved"
+    STATUS_REJECTED = "Rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    deactivation_request_id = models.AutoField(primary_key=True)
+
+    user = models.ForeignKey(
+        Users,
+        on_delete=models.CASCADE,
+        related_name="deactivation_requests"
+    )
+
+    reason = models.TextField(blank=True, null=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING
+    )
+
+    requested_at = models.DateTimeField(auto_now_add=True)
+
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+
+    reviewed_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="reviewed_deactivation_requests"
+    )
+
+    admin_remarks = models.TextField(blank=True, null=True)
+
+    class Meta:
+        managed = True
+        db_table = "deactivation_requests"
+        ordering = ["-requested_at"]
+
+    def __str__(self):
+        return f"{self.user.id_number} - {self.status}"
