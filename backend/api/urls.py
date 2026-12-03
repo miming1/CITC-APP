@@ -17,6 +17,11 @@ urlpatterns = [
     path("accounts/", views.list_accounts),
     path("accounts/create/", views.create_account),
     path("accounts/<uuid:user_id>/active/", views.set_account_active),
+    
+    # ACCOUNT DEACTIVATION REQUESTS
+    path("deactivation-requests/", views.list_deactivation_requests),
+    path("deactivation-requests/create/", views.create_deactivation_request),
+    path("deactivation-requests/<int:request_id>/review/", views.review_deactivation_request),
 
     # PROCEDURES
     path('procedures/', views.get_procedures),
