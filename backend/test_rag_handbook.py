@@ -553,13 +553,13 @@ def main():
 
     sources = find_sources(answer, kept)
 
-    if sources:
-        print(
-            "\nSource: "
-            + ", ".join(f"({source})" for source in sources)
-        )
-    else:
-        print("\n[WARNING] Could not match the answer to any passage.")
+    sources = list(dict.fromkeys(
+    candidate["label"] for candidate in kept
+))
+
+print("\nSources:")
+for source in sources:
+    print(f"- {source}")
 
 
 if __name__ == "__main__":
