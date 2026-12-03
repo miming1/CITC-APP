@@ -383,9 +383,7 @@ class RequestDocuments(models.Model):
     class Meta:
         db_table = "request_documents"
 
-
-class DeactivationRequests(models.Model):
-
+class AccountDeactivationRequests(models.Model):
     STATUS_PENDING = "Pending"
     STATUS_APPROVED = "Approved"
     STATUS_REJECTED = "Rejected"
@@ -396,15 +394,30 @@ class DeactivationRequests(models.Model):
         (STATUS_REJECTED, "Rejected"),
     ]
 
-    deactivation_request_id = models.AutoField(primary_key=True)
+    request_id = models.AutoField(primary_key=True)
 
-    user = models.ForeignKey(
+    target_user = models.ForeignKey(
         Users,
         on_delete=models.CASCADE,
         related_name="deactivation_requests"
     )
 
-    reason = models.TextField(blank=True, null=True)
+    requested_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="submitted_deactivation_requests"
+    )
+
+    approved_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_deactivation_requests"
+    )
+
+    reason = models.TextField()
 
     status = models.CharField(
         max_length=20,
@@ -412,24 +425,15 @@ class DeactivationRequests(models.Model):
         default=STATUS_PENDING
     )
 
-    requested_at = models.DateTimeField(auto_now_add=True)
+    remarks = models.TextField(blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
 
     reviewed_at = models.DateTimeField(blank=True, null=True)
 
-    reviewed_by = models.ForeignKey(
-        Users,
-        on_delete=models.SET_NULL,
-        blank=True,
-        null=True,
-        related_name="reviewed_deactivation_requests"
-    )
-
-    admin_remarks = models.TextField(blank=True, null=True)
-
     class Meta:
-        managed = True
-        db_table = "deactivation_requests"
-        ordering = ["-requested_at"]
+        db_table = "account_deactivation_requests"
+        ordering = ["-created_at"]
 
     def __str__(self):
-        return f"{self.user.id_number} - {self.status}"
+        return f"Deactivation request #{self.request_id} - {self.status}"
