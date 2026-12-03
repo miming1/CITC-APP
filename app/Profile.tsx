@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -226,6 +227,79 @@ export default function EditProfile() {
     } catch (err) {
       console.error(err);
       setMessage("Server error.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // =========================
+  // REQUEST ACCOUNT DEACTIVATION
+  // =========================
+  const handleDeactivate = () => {
+    Alert.alert(
+      "Request Account Deactivation",
+      "Are you sure you want to request account deactivation? Your request will be submitted to the administrator for review.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Submit Request",
+          style: "destructive",
+          onPress: submitDeactivationRequest,
+        },
+      ]
+    );
+  };
+  
+  const submitDeactivationRequest = async () => {
+    if (!token) {
+      setMessage("Not authenticated. Please log in again.");
+      return;
+    }
+  
+    setSaving(true);
+    setMessage("");
+  
+    try {
+      const res = await fetch(
+        ENDPOINTS.requestDeactivation,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Token ${token}`,
+          },
+        }
+      );
+  
+      const data = await res.json();
+  
+      if (res.status === 401) {
+        setMessage(
+          "Your session has expired. Please log in again."
+        );
+        return;
+      }
+  
+      if (!res.ok) {
+        setMessage(
+          data.error || "Failed to submit deactivation request."
+        );
+        return;
+      }
+  
+      setMessage(
+        data.message ||
+        "Your account deactivation request has been submitted successfully."
+      );
+  
+    } catch (err) {
+      console.error(err);
+      setMessage(
+        "Server error while submitting your request."
+      );
     } finally {
       setSaving(false);
     }
@@ -519,6 +593,23 @@ export default function EditProfile() {
                 : "Save Changes"}
             </Text>
           </TouchableOpacity>
+
+          {/* DEACTIVATE ACCOUNT - STUDENTS ONLY */}
+          {isStudent && (
+            <TouchableOpacity
+              style={[
+                styles.deactivateButton,
+                saving && { opacity: 0.7 },
+              ]}
+              disabled={saving}
+              onPress={handleDeactivate}
+            >
+              <Text style={styles.deactivateButtonText}>
+                Request Account Deactivation
+              </Text>
+            </TouchableOpacity>
+          )}
+          
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -614,5 +705,21 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+  },
+  
+  deactivateButton: {
+    backgroundColor: "#DC2626",
+    padding: 14,
+    borderRadius: 10,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: "#B91C1C",
+  },
+  
+  deactivateButtonText: {
+    color: "#FFFFFF",
+    textAlign: "center",
+    fontWeight: "600",
+    fontSize: 15,
   },
 });
