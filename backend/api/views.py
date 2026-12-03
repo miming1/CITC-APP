@@ -33,7 +33,8 @@ from .models import (
     RequestDocuments,
     Users,
     Roles,
-    Notifications
+    Notifications,
+    AccountDeactivationRequests,
 )
 
 from .serializers import (
@@ -1744,6 +1745,244 @@ def list_offices(request):
         for o in _offices_for(profile, new_role)
     ])
 
+
+# =========================
+# ACCOUNT DEACTIVATION REQUESTS
+# =========================
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_deactivation_request(request):
+
+    profile = _profile(request)
+
+    if not profile:
+        return Response(
+            {"error": "Profile not found"},
+            status=404
+        )
+
+    # Only Dean and Chairperson can request deactivation
+    if role_of(profile) not in (DEAN, CHAIR):
+        return deny("You are not allowed to request account deactivation.")
+
+    target_id = request.data.get("user_id")
+    reason = (request.data.get("reason") or "").strip()
+
+    if not target_id or not reason:
+        return Response(
+            {"error": "User ID and reason are required."},
+            status=400
+        )
+
+    # Only accounts managed by the requester
+    target = _manageable(profile).filter(
+        user_id=target_id
+    ).first()
+
+    if not target:
+        return deny("You cannot manage this account.")
+
+    if not target.auth_user or not target.auth_user.is_active:
+        return Response(
+            {"error": "This account is already inactive."},
+            status=400
+        )
+
+    # Prevent duplicate pending requests
+    pending = AccountDeactivationRequests.objects.filter(
+        target_user=target,
+        status=AccountDeactivationRequests.STATUS_PENDING
+    ).exists()
+
+    if pending:
+        return Response(
+            {"error": "A pending deactivation request already exists."},
+            status=400
+        )
+
+    deactivation = AccountDeactivationRequests.objects.create(
+        target_user=target,
+        requested_by=profile,
+        reason=reason,
+        status=AccountDeactivationRequests.STATUS_PENDING
+    )
+
+    return Response({
+        "message": "Deactivation request submitted successfully.",
+        "request_id": deactivation.request_id,
+        "status": deactivation.status
+    }, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def list_deactivation_requests(request):
+
+    profile = _profile(request)
+
+    if not profile or role_of(profile) != OPERATIONAL:
+        return deny("Only the Operational Admin can view these requests.")
+
+    requests = (
+        AccountDeactivationRequests.objects
+        .select_related(
+            "target_user",
+            "target_user__role",
+            "target_user__office",
+            "requested_by",
+            "approved_by"
+        )
+        .order_by("-created_at")
+    )
+
+    status_filter = request.query_params.get("status")
+
+    if status_filter:
+        if status_filter not in ("Pending", "Approved", "Rejected"):
+            return Response(
+                {"error": "Invalid status filter."},
+                status=400
+            )
+
+        requests = requests.filter(status=status_filter)
+
+    data = []
+
+    for item in requests:
+
+        target = item.target_user
+        requester = item.requested_by
+
+        data.append({
+            "request_id": item.request_id,
+
+            "target_user_id": str(target.user_id),
+            "target_name": _full_name(target),
+            "target_id_number": target.id_number,
+
+            "target_role": (
+                target.role.role_name if target.role else None
+            ),
+
+            "office_name": (
+                target.office.office_name if target.office else None
+            ),
+
+            "requested_by": (
+                _full_name(requester) if requester else None
+            ),
+
+            "requested_by_id": (
+                requester.id_number if requester else None
+            ),
+
+            "reason": item.reason,
+            "status": item.status,
+            "remarks": item.remarks,
+            "created_at": item.created_at,
+            "reviewed_at": item.reviewed_at,
+
+            "approved_by": (
+                _full_name(item.approved_by)
+                if item.approved_by else None
+            )
+        })
+
+    return Response(data)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def review_deactivation_request(request, request_id):
+
+    profile = _profile(request)
+
+    if not profile or role_of(profile) != OPERATIONAL:
+        return deny("Only the Operational Admin can review deactivation requests.")
+
+    action = (request.data.get("status") or "").strip().lower()
+    remarks = request.data.get("remarks", "")
+
+    if action not in ("approved", "rejected"):
+        return Response(
+            {"error": "Status must be Approved or Rejected."},
+            status=400
+        )
+
+    with transaction.atomic():
+
+        deactivation = (
+            AccountDeactivationRequests.objects
+            .select_for_update()
+            .select_related("target_user")
+            .filter(request_id=request_id)
+            .first()
+        )
+
+        if not deactivation:
+            return Response(
+                {"error": "Deactivation request not found."},
+                status=404
+            )
+
+        if deactivation.status != AccountDeactivationRequests.STATUS_PENDING:
+            return Response(
+                {"error": "This request has already been reviewed."},
+                status=400
+            )
+
+        target = deactivation.target_user
+
+        if not target.auth_user:
+            return Response(
+                {"error": "Target account has no authentication user."},
+                status=400
+            )
+
+        if action == "approved":
+
+            if not target.auth_user.is_active:
+                return Response(
+                    {"error": "This account is already inactive."},
+                    status=400
+                )
+
+            target.auth_user.is_active = False
+            target.auth_user.save(update_fields=["is_active"])
+
+            # Force logout by deleting existing authentication tokens
+            Token.objects.filter(
+                user=target.auth_user
+            ).delete()
+
+            deactivation.status = (
+                AccountDeactivationRequests.STATUS_APPROVED
+            )
+
+        else:
+
+            deactivation.status = (
+                AccountDeactivationRequests.STATUS_REJECTED
+            )
+
+        deactivation.approved_by = profile
+        deactivation.reviewed_at = timezone.now()
+        deactivation.remarks = remarks
+
+        deactivation.save()
+
+    return Response({
+        "message": (
+            "Account deactivation approved successfully."
+            if action == "approved"
+            else "Account deactivation request rejected."
+        ),
+        "request_id": deactivation.request_id,
+        "status": deactivation.status,
+        "target_user_id": str(target.user_id)
+    }, status=200)
+
 # =========================
 # ASSIGNABLE PROCEDURE OFFICES
 # =========================
@@ -1879,32 +2118,63 @@ def create_account(request):
     )
 
 
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def set_account_active(request, user_id):
+
     profile = _profile(request)
+
     if not profile or role_of(profile) not in CAN_CREATE:
         return deny("Unauthorized")
 
-    target = _manageable(profile).filter(user_id=user_id).first()
+    target = _manageable(profile).filter(
+        user_id=user_id
+    ).first()
+
     if not target or not target.auth_user:
         return deny("You cannot manage this account.")
 
-    make_active = bool(request.data.get("active"))
+    make_active = request.data.get("active")
 
-    if make_active:  # reactivation must respect the one-active-per-seat rule
-        others = Users.objects.filter(auth_user__is_active=True).exclude(pk=target.pk)
-        if target.role_id == DEAN and others.filter(role_id=DEAN).exists():
-            return Response({"error": "Another Dean is already active."}, status=400)
-        if target.role_id == CHAIR and others.filter(
-            role_id=CHAIR, office_id=target.office_id
-        ).exists():
-            return Response(
-                {"error": "Another Chairperson is already active for this office."}, status=400)
+    if not isinstance(make_active, bool):
+        return Response(
+            {"error": "Active must be true or false."},
+            status=400
+        )
 
-    target.auth_user.is_active = make_active
-    target.auth_user.save(update_fields=["is_active"])
+    # Deactivation must go through Operational Admin approval
     if not make_active:
-        Token.objects.filter(user=target.auth_user).delete()   # force logout
+        return Response({
+            "error": "Direct deactivation is disabled. Submit a deactivation request for Operational Admin approval."
+        }, status=403)
 
-    return Response({"message": "Account updated.", "is_active": make_active})
+    # Reactivation must respect the one-active-per-seat rule
+    others = Users.objects.filter(
+        auth_user__is_active=True
+    ).exclude(pk=target.pk)
+
+    if target.role_id == DEAN and others.filter(
+        role_id=DEAN
+    ).exists():
+        return Response(
+            {"error": "Another Dean is already active."},
+            status=400
+        )
+
+    if target.role_id == CHAIR and others.filter(
+        role_id=CHAIR,
+        office_id=target.office_id
+    ).exists():
+        return Response(
+            {"error": "Another Chairperson is already active for this office."},
+            status=400
+        )
+
+    target.auth_user.is_active = True
+    target.auth_user.save(update_fields=["is_active"])
+
+    return Response({
+        "message": "Account reactivated successfully.",
+        "is_active": True
+    })
