@@ -37,9 +37,6 @@ TEMPERATURE = 0.1
 # Official handbook passages are placed before interview passages.
 OFFICIAL_SOURCE = "USTP Student Handbook 2023"
 
-# Minimum word-pair overlap used when matching answer lines to sources.
-ATTRIBUTION_THRESHOLD = 0.5
-
 DEFAULT_QUESTION = (
     "What are the requirements and procedures "
     "for applying for a leave of absence?"
@@ -97,32 +94,49 @@ The SOURCE is a set of passages. Each starts with a label in brackets containing
 the document name and page.
 
 RULES
+
 1. If the SOURCE does not contain the answer, reply exactly:
    "I couldn't find that in the official CITC documents. Please ask the Dean's Office or your department office."
+
 2. Ignore information that is unrelated to the student's question.
-3. Organize the answer into these parts when the sources support them:
+
+3. Organize the answer into ONLY TWO PARTS:
 
    Part 1, titled "Official policy (Student Handbook):"
-   - List the relevant policy steps and approvals stated in the USTP Student Handbook.
-   - Preserve the order of the policy and include every approval, including Dean approval.
+   - Include relevant policies, requirements, procedures, and approvals
+     from the USTP Student Handbook.
+   - Preserve the order of the policy and include every relevant approval,
+     including Dean approval.
 
    Part 2, titled "How departments handle it (interviews):"
-   - List relevant steps described in department interviews.
-   - Do not repeat a step already stated in Part 1 unless the interview adds a detail.
+   - Include relevant information from ALL department interviews.
+   - Do not create a separate part for individual departments.
+   - Identify the department when necessary to distinguish its procedure.
+   - Do not repeat steps already explained in Part 1 unless the interview
+     adds a different detail.
 
-   Leave out a part if the SOURCE has no relevant information for it.
-4. Keep office and role titles exactly as written in each source. Do not assume
-   that differently named roles refer to the same person.
+   Leave out a part only if its source has no relevant information.
+   Never create a Part 3 or any additional section.
+
+4. Keep office and role titles exactly as written in each source.
+   Do not assume that differently named roles refer to the same person.
+
 5. Include every relevant limit and condition stated in the SOURCE, such as
    maximum duration, deadlines, required documents, or fees.
+
 6. Do not repeat the same step within a part.
+
 7. Keep reasons, examples, and background information outside the numbered
    procedure steps.
+
 8. Do not invent names, offices, forms, dates, or numbers.
-9. After the parts, add a short "Requirements:" list and a short "Limits:" list.
+
+9. After the two parts, add a short "Requirements:" list and a short "Limits:" list.
    Do not add other sections.
+
 10. Do not include source labels, document names, or page numbers in the answer.
     Sources are added separately.
+
 11. Answer in the language used by the student."""
 
 
@@ -174,14 +188,6 @@ def ask_llm(question, context):
 def tokenize(text):
     """Return lowercase words without punctuation."""
     return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
-
-
-def bigrams(words):
-    """Return neighbouring word pairs."""
-    return {
-        (words[i], words[i + 1])
-        for i in range(len(words) - 1)
-    }
 
 
 def page_number(page):
@@ -309,7 +315,7 @@ def select_passages(question, candidates):
     # Do not send unrelated fallback passages if a clear topic was identified
     # but no relevant passages were found.
     kept = matches[:N_RESULTS]
-    skipped = [c for c in candidates if c not in kept]
+    skipped = [candidate for candidate in candidates if candidate not in kept]
 
     return kept, skipped, topic_pattern
 
@@ -327,68 +333,7 @@ def reading_order(passages):
 
 
 # ==========================================
-# 7. MATCH ANSWER LINES TO THEIR SOURCES
-# ==========================================
-
-def find_sources(answer, passages):
-    """
-    Match each answer line to the passage with the greatest word-pair overlap.
-    Source names and page numbers are taken from ChromaDB metadata.
-    """
-    if not passages:
-        return []
-
-    passage_pairs = [
-        bigrams(tokenize(passage["text"]))
-        for passage in passages
-    ]
-    sources = []
-
-    for line in answer.splitlines():
-        if line.strip().endswith(":"):
-            continue
-
-        # Remove list markers such as "1.", "*", or "-".
-        line = re.sub(
-            r"^\s*(?:[-*•●]|\d+[.)])\s*",
-            "",
-            line,
-        )
-
-        words = tokenize(line)
-
-        if len(words) < 4:
-            continue
-
-        line_pairs = bigrams(words)
-
-        if not line_pairs:
-            continue
-
-        scores = [
-            len(line_pairs & pairs) / len(line_pairs)
-            for pairs in passage_pairs
-        ]
-
-        best_index = max(
-            range(len(passages)),
-            key=lambda i: (
-                scores[i],
-                -page_number(passages[i]["page"]),
-            ),
-        )
-
-        if scores[best_index] >= ATTRIBUTION_THRESHOLD:
-            label = passages[best_index]["label"]
-
-            if label not in sources:
-                sources.append(label)
-
-    return sources
-
-
-# ==========================================
-# 8. MAIN
+# 7. MAIN
 # ==========================================
 
 def main():
@@ -407,7 +352,7 @@ def main():
     print(question)
 
     # ------------------------------------------
-    # 8a. Embed the question
+    # 7a. Embed the question
     # ------------------------------------------
     try:
         question_embedding = create_embedding(question)
@@ -419,12 +364,18 @@ def main():
         return
 
     # ------------------------------------------
-    # 8b. Retrieve candidate passages
+    # 7b. Retrieve candidate passages
     # ------------------------------------------
     try:
+        collection_count = collection.count()
+
+        if collection_count == 0:
+            print("\nThe ChromaDB collection is empty.")
+            return
+
         results = collection.query(
             query_embeddings=[question_embedding],
-            n_results=CANDIDATES,
+            n_results=min(CANDIDATES, collection_count),
             include=["documents", "metadatas", "distances"],
         )
     except Exception as error:
@@ -459,7 +410,7 @@ def main():
         return
 
     # ------------------------------------------
-    # 8c. Filter passages
+    # 7c. Filter passages
     # ------------------------------------------
     kept, skipped, topic_pattern = select_passages(
         question,
@@ -529,7 +480,7 @@ def main():
     context = "\n\n".join(context_parts)
 
     # ------------------------------------------
-    # 8d. Generate the answer
+    # 7d. Generate the answer
     # ------------------------------------------
     print(f"\nGenerating answer using {LLM_MODEL}...")
 
@@ -543,7 +494,7 @@ def main():
         return
 
     # ------------------------------------------
-    # 8e. Display answer and matched sources
+    # 7e. Display answer and sources
     # ------------------------------------------
     print("\nAI-generated answer:")
     print(answer)
@@ -551,15 +502,15 @@ def main():
     if "couldn't find that" in answer.lower():
         return
 
-    sources = find_sources(answer, kept)
-
+    # Show every passage that was actually supplied to Gemma.
+    # This avoids omitting sources when Gemma paraphrases the source text.
     sources = list(dict.fromkeys(
-    candidate["label"] for candidate in kept
-))
+        candidate["label"] for candidate in kept
+    ))
 
-print("\nSources:")
-for source in sources:
-    print(f"- {source}")
+    print("\nSources:")
+    for source in sources:
+        print(f"- {source}")
 
 
 if __name__ == "__main__":
