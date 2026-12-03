@@ -2,6 +2,7 @@ from django.urls import path
 from . import views, views_otp
 from .views import NotificationListView
 from .views import update_full_process
+from .chatbot_views import chatbot_ask
 
 urlpatterns = [
 
@@ -60,4 +61,7 @@ urlpatterns = [
     path('auth/forgot-password/', views_otp.forgot_password),
     path('auth/verify-otp/', views_otp.verify_reset_otp),
     path('auth/reset-password/', views_otp.reset_password),
+
+    # CHATBOT
+    path('chatbot/ask/', chatbot_ask, name='chatbot_ask'),
 ]
