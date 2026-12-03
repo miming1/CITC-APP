@@ -434,6 +434,13 @@ class AccountDeactivationRequests(models.Model):
     class Meta:
         db_table = "account_deactivation_requests"
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["target_user"],
+                condition=models.Q(status="Pending"),
+                name="unique_pending_deactivation_request"
+            )
+        ]
 
     def __str__(self):
         return f"Deactivation request #{self.request_id} - {self.status}"
