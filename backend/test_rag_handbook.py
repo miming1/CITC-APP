@@ -18,15 +18,27 @@ LLM_MODEL = "gemma3:4b"
 CHROMA_PATH = "./chroma_citc"
 COLLECTION_NAME = "citc_knowledge_v2"
 
-# How many chunks are handed to Gemma. Raised to 8 so related passages
-# (like the DS and TCM interview) are less likely to be pushed out by noise.
-N_RESULTS = 8
+# How many passages are pulled from ChromaDB before filtering.
+CANDIDATES = 20
+
+# Most passages handed to Gemma when the topic filter applies.
+N_RESULTS = 6
+
+# Passages handed to Gemma when the topic filter does NOT apply
+# (the question has no clear topic, or too few passages match it).
+N_FALLBACK = 5
+
+# The topic filter is only used if at least this many passages match it.
+MIN_TOPIC_MATCHES = 2
 
 # Gemma's "desk size". Too small and the oldest text gets cut off.
 NUM_CTX = 8192
 
 # Low = consistent and factual.
 TEMPERATURE = 0.1
+
+# Passages from this source are shown to Gemma first (official policy).
+OFFICIAL_SOURCE = "USTP Student Handbook 2023"
 
 # The documents use different words for what looks like the same role
 # (the handbook says "Department Chair", the interviews say "Chairman"
@@ -37,15 +49,30 @@ TITLE_GLOSSARY = (
     "\"Department Head\" all refer to the same role."
 )
 
-# Source matching: a passage counts as "used" when the answer shares a run
-# of at least this many words with it. The second number is a fallback for
-# when Gemma paraphrased too much for the first one to match.
-MATCH_WORDS = (8, 5)
+# A line of the answer is credited to a passage when at least this share
+# of its word pairs appear in that passage.
+ATTRIBUTION_THRESHOLD = 0.5
 
 DEFAULT_QUESTION = (
     "What are the requirements and procedures "
     "for applying for a leave of absence?"
 )
+
+# Words that describe the TYPE of question, not its topic. They are removed
+# so that only the topic words remain (for example "leave" and "absence").
+GENERIC_WORDS = {
+    "what", "what's", "whats", "are", "is", "was", "be", "the", "a", "an",
+    "and", "or", "of", "for", "to", "in", "on", "at", "by", "with", "from",
+    "as", "it", "its", "this", "that", "these", "those", "there", "any",
+    "how", "do", "does", "did", "can", "could", "should", "would", "will",
+    "i", "my", "me", "we", "our", "you", "your", "if", "when", "where",
+    "which", "who", "please", "tell", "about", "need", "needs", "needed",
+    "want", "wants", "get", "getting", "student", "students",
+    "apply", "applying", "applied", "application", "applications",
+    "requirement", "requirements", "require", "requires", "required",
+    "procedure", "procedures", "process", "processes", "step", "steps",
+    "submit", "submitting",
+}
 
 
 # ==========================================
@@ -67,7 +94,9 @@ the document name and page.
 RULES
 1. If the SOURCE does not contain the answer, reply exactly: "I couldn't find that
    in the official CITC documents. Please ask the Dean's Office or your department office."
-2. Some passages may not be about the question. Ignore those.
+2. Some passages may not be about the question, or may contain other procedures
+   (for example a different request listed in the same passage). Ignore anything
+   that is not about the question.
 3. The USTP Student Handbook is the official policy. The interview documents describe
    how each department handles the process. Combine them into ONE list of steps. If
    they differ, say so briefly and treat the handbook as the official rule.
@@ -76,7 +105,9 @@ RULES
 5. {glossary}
 6. Include every limit and condition in the SOURCE (maximum duration, deadlines,
    required documents, fees).
-7. Mention each step once. Do not repeat a step in another section.
+7. Mention each step once. If two passages describe the same step in different
+   words (for example getting the form from the Registrar, or the Department Chair
+   signing), write that step only one time.
 8. Do not put reasons, examples, or background information in the numbered list.
    The numbered list is only for actions the student or an office must take.
 9. Do not invent names, offices, forms, dates, or numbers.
@@ -126,37 +157,121 @@ def ask_llm(question, context):
 
 
 # ==========================================
-# 5. FIND WHICH PASSAGES THE ANSWER CAME FROM
+# 5. TEXT HELPERS
 # ==========================================
 
-def word_runs(text, n):
-    """Every run of n consecutive words in the text (lowercase, no punctuation)."""
-    words = re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
-    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+def tokenize(text):
+    """Lowercase words only (no punctuation)."""
+    return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
 
 
-def find_sources(answer, passages, labels):
-    """
-    A passage counts as used when the answer copies a long run of words
-    from it. The result comes from the real metadata labels, so it can
-    never contain a made-up document name or page number.
-    """
-    for n in MATCH_WORDS:
-        answer_runs = word_runs(answer, n)
-        used = []
+def bigrams(words):
+    """Every pair of neighbouring words."""
+    return {(words[i], words[i + 1]) for i in range(len(words) - 1)}
 
-        for text, label in zip(passages, labels):
-            if answer_runs & word_runs(text, n) and label not in used:
-                used.append(label)
 
-        if used:
-            return used
-
-    return []
+def page_number(page):
+    return page if isinstance(page, int) else 0
 
 
 # ==========================================
-# 6. MAIN
+# 6. PICK THE PASSAGES THAT ARE ABOUT THE TOPIC
+# ==========================================
+
+def build_topic_pattern(question):
+    """
+    Removes the generic words from the question and keeps the topic words.
+    "...applying for a leave of absence?" -> "leave", "absence"
+    The pattern matches those words close together, in order, so
+    "leave of absence" matches but "...not leave the classroom ... absence" doesn't.
+    Returns None when the question has no clear topic.
+    """
+    words = [w for w in tokenize(question) if w not in GENERIC_WORDS]
+
+    if not words or len(words) > 4:
+        return None
+
+    parts = [re.escape(w) + r"\w*" for w in words]
+    pattern = r"\b" + r"\W+(?:\w+\W+){0,2}?".join(parts)
+
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def select_passages(question, candidates):
+    """
+    Returns (kept, skipped, filter_used).
+    With a clear topic, only passages that mention it are kept. Otherwise it
+    falls back to the closest passages by distance, like before.
+    """
+    pattern = build_topic_pattern(question)
+
+    if pattern:
+        matches = [c for c in candidates if pattern.search(c["text"])]
+
+        if len(matches) >= MIN_TOPIC_MATCHES:
+            kept = matches[:N_RESULTS]
+            skipped = [c for c in candidates if c not in kept]
+            return kept, skipped, True
+
+    return candidates[:N_FALLBACK], candidates[N_FALLBACK:], False
+
+
+def reading_order(passages):
+    """Official policy first, then the other documents, each in page order."""
+    return sorted(
+        passages,
+        key=lambda c: (
+            c["source"] != OFFICIAL_SOURCE,
+            c["source"],
+            page_number(c["page"]),
+        ),
+    )
+
+
+# ==========================================
+# 7. FIND WHICH PASSAGES THE ANSWER CAME FROM
+# ==========================================
+
+def find_sources(answer, passages):
+    """
+    Each line of the answer is credited to the ONE passage it matches best
+    (by shared word pairs). Names and pages come from the real metadata, so
+    they can never be made up. If two passages tie (text repeated by the
+    overlap), the earlier page wins.
+    """
+    passage_pairs = [bigrams(tokenize(p["text"])) for p in passages]
+    sources = []
+
+    for line in answer.splitlines():
+        # Remove list markers such as "1." or "*" or "-".
+        line = re.sub(r"^\s*(?:[-*\u2022\u25cf]|\d+[.)])\s*", "", line)
+
+        words = tokenize(line)
+
+        # Headings like "Requirements:" and tiny fragments carry no source.
+        if len(words) < 4:
+            continue
+
+        line_pairs = bigrams(words)
+
+        scores = [len(line_pairs & pairs) / len(line_pairs) for pairs in passage_pairs]
+
+        best = max(
+            range(len(passages)),
+            key=lambda i: (scores[i], -page_number(passages[i]["page"])),
+        )
+
+        if scores[best] >= ATTRIBUTION_THRESHOLD:
+            label = passages[best]["label"]
+
+            if label not in sources:
+                sources.append(label)
+
+    return sources
+
+
+# ==========================================
+# 8. MAIN
 # ==========================================
 
 def main():
@@ -170,7 +285,7 @@ def main():
     print(question)
 
     # ------------------------------------------
-    # 6a. Convert the question into an embedding
+    # 8a. Convert the question into an embedding
     # ------------------------------------------
     try:
         question_embedding = create_embedding(question)
@@ -179,57 +294,76 @@ def main():
         return
 
     # ------------------------------------------
-    # 6b. Retrieve the most relevant passages
+    # 8b. Pull candidate passages from ChromaDB
     # ------------------------------------------
     results = collection.query(
         query_embeddings=[question_embedding],
-        n_results=N_RESULTS,
+        n_results=CANDIDATES,
         include=["documents", "metadatas", "distances"],
     )
 
-    context_parts = []
-    passages = []
-    labels = []
+    candidates = []
 
-    print("\nRetrieved passages:")
-    print("=" * 60)
-
-    for i, (document, metadata, distance) in enumerate(
-        zip(
-            results["documents"][0],
-            results["metadatas"][0],
-            results["distances"][0],
-        ),
-        start=1,
+    for document, metadata, distance in zip(
+        results["documents"][0],
+        results["metadatas"][0],
+        results["distances"][0],
     ):
         source = metadata.get("source", "Unknown source")
         page = metadata.get("page", "?")
-        label = f"{source}, page {page}"
 
-        # Lower distance = closer match to the question.
-        print(f"\nPassage {i}  [{label}]  (distance: {distance:.3f})")
-        print(document)
-        print("-" * 60)
+        candidates.append({
+            "text": document,
+            "source": source,
+            "page": page,
+            "label": f"{source}, page {page}",
+            "distance": distance,
+        })
 
-        context_parts.append(f"[{label}]\n{document}")
-        passages.append(document)
-        labels.append(label)
-
-    if not labels:
+    if not candidates:
         print("\nNo passages were retrieved.")
         return
+
+    # ------------------------------------------
+    # 8c. Keep the passages that are about the topic
+    # ------------------------------------------
+    kept, skipped, filter_used = select_passages(question, candidates)
+    kept = reading_order(kept)
+
+    print(
+        "\nTopic filter: "
+        + ("ON (only passages that mention the topic)" if filter_used
+           else "OFF (using the closest passages by distance)")
+    )
+
+    print("\nPassages given to Gemma:")
+    print("=" * 60)
+
+    context_parts = []
+
+    for i, c in enumerate(kept, start=1):
+        # Lower distance = closer match to the question.
+        print(f"\nPassage {i}  [{c['label']}]  (distance: {c['distance']:.3f})")
+        print(c["text"])
+        print("-" * 60)
+
+        context_parts.append(f"[{c['label']}]\n{c['text']}")
+
+    print("\nSkipped (not about the topic):")
+    for c in skipped[:8]:
+        print(f"- [{c['label']}] (distance: {c['distance']:.3f})")
 
     context = "\n\n".join(context_parts)
 
     # ------------------------------------------
-    # 6c. Ask Gemma to answer from those passages
+    # 8d. Ask Gemma to answer from those passages
     # ------------------------------------------
     print(f"\nGenerating answer using {LLM_MODEL}...")
 
     answer = ask_llm(question, context).strip()
 
     # ------------------------------------------
-    # 6d. Show the answer with a verified source line
+    # 8e. Show the answer with a verified source line
     # ------------------------------------------
     print("\nAI-generated answer:")
     print(answer)
@@ -237,12 +371,12 @@ def main():
     if "couldn't find that" in answer.lower():
         return
 
-    sources = find_sources(answer, passages, labels)
+    sources = find_sources(answer, kept)
 
     if sources:
         print("\nSource: " + ", ".join(f"({s})" for s in sources))
     else:
-        print("\n[WARNING] Could not match the answer to any retrieved passage.")
+        print("\n[WARNING] Could not match the answer to any passage.")
 
 
 if __name__ == "__main__":
