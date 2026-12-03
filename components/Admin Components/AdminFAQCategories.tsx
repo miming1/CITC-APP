@@ -3,6 +3,8 @@ import {
 } from "@expo/vector-icons";
 
 import {
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -11,6 +13,25 @@ import {
 } from "react-native";
 
 import { Colors } from "../../constants/theme";
+
+// Web-only hover: every card lights up under the cursor (same as the dashboard).
+const webHover: any =
+  Platform.OS === "web"
+    ? {
+        cursor: "pointer",
+        transitionProperty: "transform, box-shadow, border-color, background-color",
+        transitionDuration: "180ms",
+      }
+    : {};
+
+const cardHover: any = {
+  transform: [{ translateY: -3 }],
+  shadowColor: "#EBA937",
+  shadowOpacity: 0.25,
+  shadowRadius: 14,
+  shadowOffset: { width: 0, height: 8 },
+  elevation: 8,
+};
 
 
 // =========================
@@ -133,19 +154,21 @@ export default function AdminQuestionCategories({
 
         visibleCategories.map((category) => (
 
-          <TouchableOpacity
+          <Pressable
             key={category.category_id}
-            activeOpacity={0.85}
-            style={[
+            onPress={() => onPressCategory(category)}
+            style={(state: any) => [
               styles.card,
+              webHover,
               {
-                backgroundColor: colors.background,
-                borderColor: colors.border,
+                backgroundColor: state.hovered
+                  ? colorScheme === "dark" ? "#1E293B" : "#FFFBF2"
+                  : colors.background,
+                borderColor: state.hovered ? "#EBA937" : colors.border,
+                opacity: state.pressed ? 0.9 : 1,
               },
+              state.hovered && cardHover,
             ]}
-            onPress={() =>
-              onPressCategory(category)
-            }
           >
 
 
@@ -203,7 +226,7 @@ export default function AdminQuestionCategories({
             />
 
 
-          </TouchableOpacity>
+          </Pressable>
 
         ))
 

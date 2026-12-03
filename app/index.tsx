@@ -1,8 +1,9 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -87,6 +88,12 @@ export default function LoginScreen() {
   // Forgot password (login only)
   const [showForgot, setShowForgot] = useState(false);
 
+  // Refs so Enter moves to the next field (and submits on the last one)
+  const loginPwRef = useRef<TextInput>(null);
+  const signupEmailRef = useRef<TextInput>(null);
+  const signupPwRef = useRef<TextInput>(null);
+  const signupConfirmRef = useRef<TextInput>(null);
+
   // Signup OTP verification
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [otp, setOtp] = useState("");
@@ -113,6 +120,7 @@ export default function LoginScreen() {
   // lib/auth.ts (handles the correct endpoint, field names, token storage,
   // and "remembered ID" persistence) → update session context → navigate.
   async function handleLogin() {
+    if (isLoggingIn) return;
     const { idNumber, password } = loginForm;
     const isNumeric = /^\d+$/.test(idNumber);
 
@@ -162,6 +170,7 @@ export default function LoginScreen() {
   // Sign up step 1: validate → send OTP through the real backend (Brevo email
   // via /auth/send-signup-otp/) → open the OTP modal.
   async function handleSignup() {
+    if (isSigningUp) return;
     const { idNumber, email, password, confirmPassword } = signupForm;
     const emailRegex = /\S+@\S+\.\S+/;
     const isNumeric = /^\d+$/.test(idNumber);
@@ -294,11 +303,11 @@ export default function LoginScreen() {
 
           {/* ── Brand mark ── */}
           <View style={s.brandWrap}>
-            <View style={s.logoRing}>
-              <View style={s.logoCircle}>
-                <Text style={s.logoText}>CITC</Text>
-              </View>
-            </View>
+            <Image
+              source={require("../assets/images/citc-logo.png")}
+              style={s.logoImage}
+              resizeMode="contain"
+            />
             <Text style={s.brandTitle}>Academic Procedure Portal</Text>
             <Text style={s.brandSub}>College of Information Technology and Computing</Text>
           </View>
@@ -347,6 +356,9 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("loginId")}
                       onBlur={() => setFocusedField(null)}
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => loginPwRef.current?.focus()}
                       autoCapitalize="none"
                     />
                   </View>
@@ -365,6 +377,7 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("loginPassword")}
                       onBlur={() => setFocusedField(null)}
                       secureTextEntry={!showLoginPassword}
+                      ref={loginPwRef}
                       returnKeyType="done"
                       onSubmitEditing={handleLogin}
 
@@ -422,6 +435,9 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("signupId")}
                       onBlur={() => setFocusedField(null)}
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => signupEmailRef.current?.focus()}
                     />
                   </View>
                 </View>
@@ -439,6 +455,10 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("signupEmail")}
                       onBlur={() => setFocusedField(null)}
                       keyboardType="email-address"
+                      ref={signupEmailRef}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => signupPwRef.current?.focus()}
                       autoCapitalize="none"
                     />
                   </View>
@@ -457,6 +477,10 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("signupPassword")}
                       onBlur={() => setFocusedField(null)}
                       secureTextEntry={!showSignupPassword}
+                      ref={signupPwRef}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => signupConfirmRef.current?.focus()}
                     />
                     <TouchableOpacity
                       onPress={() => setShowSignupPassword(!showSignupPassword)}
@@ -484,6 +508,7 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField("signupConfirmPassword")}
                       onBlur={() => setFocusedField(null)}
                       secureTextEntry={!showConfirmPassword}
+                      ref={signupConfirmRef}
                       returnKeyType="done"
                       onSubmitEditing={handleSignup}
                     />
@@ -716,33 +741,10 @@ const s = StyleSheet.create({
 
   // ── Brand mark ─────────────────────────────────────────────────────────
   brandWrap: { alignItems: "center", marginBottom: 22 },
-  logoRing: {
+  logoImage: {
     width: 96,
     height: 96,
-    borderRadius: 48,
-    borderWidth: 2,
-    borderColor: "rgba(235,169,55,0.45)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoCircle: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: GOLD,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 6,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-  },
-  logoText: {
-    color: NAVY_DEEP,
-    fontSize: 17,
-    fontWeight: "800",
-    letterSpacing: 1,
+    alignSelf: "center",
   },
   brandTitle: {
     color: "#fff",

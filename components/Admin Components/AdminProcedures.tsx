@@ -1,5 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import {
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -8,6 +10,25 @@ import {
 } from "react-native";
 
 import { Colors } from "../../constants/theme";
+
+// Web-only hover: every card lights up under the cursor (same as the dashboard).
+const webHover: any =
+  Platform.OS === "web"
+    ? {
+        cursor: "pointer",
+        transitionProperty: "transform, box-shadow, border-color, background-color",
+        transitionDuration: "180ms",
+      }
+    : {};
+
+const cardHover: any = {
+  transform: [{ translateY: -3 }],
+  shadowColor: "#EBA937",
+  shadowOpacity: 0.25,
+  shadowRadius: 14,
+  shadowOffset: { width: 0, height: 8 },
+  elevation: 8,
+};
 
 export interface Procedure {
   procedure_id: number;
@@ -67,14 +88,21 @@ export default function AssignedProcedures({
         </View>
       ) : (
         displayed.map((procedure) => (
-          <TouchableOpacity
+          <Pressable
             key={procedure.procedure_id}
-            activeOpacity={0.85}
-            style={[
-              styles.card,
-              { backgroundColor: colors.background, borderColor: colors.border },
-            ]}
             onPress={() => onPressProcedure(procedure)}
+            style={(state: any) => [
+              styles.card,
+              webHover,
+              {
+                backgroundColor: state.hovered
+                  ? colorScheme === "dark" ? "#1E293B" : "#FFFBF2"
+                  : colors.background,
+                borderColor: state.hovered ? "#EBA937" : colors.border,
+                opacity: state.pressed ? 0.9 : 1,
+              },
+              state.hovered && cardHover,
+            ]}
           >
             <View style={[styles.accentBar, { backgroundColor: colors.tint }]} />
             <View style={styles.content}>
@@ -89,7 +117,7 @@ export default function AssignedProcedures({
               </Text>
             </View>
             <MaterialIcons name="chevron-right" size={30} color={colors.tint} />
-          </TouchableOpacity>
+          </Pressable>
         ))
       )}
     </View>
