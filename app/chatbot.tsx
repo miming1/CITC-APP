@@ -19,6 +19,10 @@ import { Colors } from "../constants/theme";
 import { API_BASE_URL } from '../constants/api';
 import { getStoredToken } from '../lib/tokenStore';
 
+import {
+  ActivityIndicator
+} from 'react-native';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Message {
@@ -34,18 +38,6 @@ const SEED_MESSAGES: Message[] = [
   {
     id: '1',
     text: 'Hello! I can help you find information about university processes and requirements. What do you need help with?',
-    sender: 'bot',
-    timestamp: new Date(),
-  },
-  {
-    id: '2',
-    text: 'How do I submit a medical certificate?',
-    sender: 'user',
-    timestamp: new Date(),
-  },
-  {
-    id: '3',
-    text: 'You can submit your medical certificate at the Office of the University Registrar (OUR). Make sure it is signed by a licensed physician and bears the official clinic stamp.',
     sender: 'bot',
     timestamp: new Date(),
   },
@@ -121,7 +113,6 @@ export default function chatbot() {
   const [isLoading, setIsLoading] = useState(false);
   const listRef = useRef<FlatList>(null);
 
-  // Placeholder send — just echoes a dummy reply
 // Send question to Django REST API
 async function handleSend() {
   const text = input.trim();
@@ -247,9 +238,9 @@ async function handleSend() {
   disabled={isLoading || !input.trim()}
 >
   {isLoading ? (
-    <MaterialCommunityIcons name="loading" size={18} color="#fff" />
+  <ActivityIndicator size="small" color="#fff" />
   ) : (
-    <MaterialCommunityIcons name="send" size={18} color="#fff" />
+  <MaterialCommunityIcons name="send" size={18} color="#fff" />
   )}
 </TouchableOpacity>
         </View>
