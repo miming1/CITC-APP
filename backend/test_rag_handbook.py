@@ -1,3 +1,4 @@
+import re
 import sys
 
 import chromadb
@@ -26,6 +27,15 @@ NUM_CTX = 8192
 # Low = consistent and factual.
 TEMPERATURE = 0.1
 
+# The documents use different words for what looks like the same role
+# (the handbook says "Department Chair", the interviews say "Chairman"
+# and "department head"). VERIFY this with your advisor / the interviewees.
+# If it turns out to be wrong, set it to "" to switch it off.
+TITLE_GLOSSARY = (
+    "In these documents, \"Department Chair\", \"Chairman\", and "
+    "\"Department Head\" all refer to the same role."
+)
+
 DEFAULT_QUESTION = (
     "What are the requirements and procedures "
     "for applying for a leave of absence?"
@@ -36,34 +46,39 @@ DEFAULT_QUESTION = (
 # 2. INSTRUCTIONS FOR GEMMA
 # ==========================================
 
-SYSTEM_PROMPT = """You are the CITC Academic Procedure Assistant for the College of
+def build_system_prompt():
+    glossary = TITLE_GLOSSARY or (
+        "Use office and role titles exactly as written in the SOURCE."
+    )
+
+    return f"""You are the CITC Academic Procedure Assistant for the College of
 Information Technology and Computing at USTP. Answer using ONLY the SOURCE text
 provided with the question.
 
-Every passage in the SOURCE begins with a label in square brackets. The label
-holds the real name of the document and the page number.
+The SOURCE is a set of numbered passages. Each starts with a label such as
+"PASSAGE 2" followed by the document name and page.
 
 RULES
 1. If the SOURCE does not contain the answer, reply exactly: "I couldn't find that
    in the official CITC documents. Please ask the Dean's Office or your department office."
-   In that case, do not add a source line.
-2. Include every step and every approval listed in the SOURCE, in order. Never skip
-   an approving authority that the SOURCE names.
-3. Include every limit and condition in the SOURCE (maximum duration, deadlines,
+   In that case, do not add a "Passages used" line.
+2. Some passages may not be about the question. Ignore those.
+3. The USTP Student Handbook is the official policy. The interview documents describe
+   how each department handles the process. Combine them into ONE list of steps. If
+   they differ, say so briefly and treat the handbook as the official rule.
+4. Include every step and every approval named in the SOURCE, in order, including
+   approval by the Dean when a passage says so.
+5. {glossary}
+6. Include every limit and condition in the SOURCE (maximum duration, deadlines,
    required documents, fees).
-4. Mention each step once. Do not repeat steps.
-5. Use the titles exactly as written in the SOURCE. If different passages use
-   different titles or describe different approvals, say so; do not assume they
-   are the same person or office.
-6. Do not invent names, offices, forms, dates, or numbers.
-7. Use a numbered list for procedures, then a short "Requirements" and "Limits" line.
-8. Answer in the language the student used.
-9. At the very end of the answer, add one line that starts with "Source:" and names
-   the document and page that your answer came from. Copy the document name and page
-   number from the square-bracket labels of the passages you actually used, and put
-   each one in parentheses, in the same style as the example given with the question.
-   If you used more than one passage, list each one. Never name a document or page
-   that does not appear in a label."""
+7. Mention each step once. Do not repeat a step in another section.
+8. Do not invent names, offices, forms, dates, or numbers.
+9. Format: a numbered list of steps, then a short "Requirements" list, then a
+   short "Limits" list. Do not add any other sections.
+10. Answer in the language the student used.
+11. On the very last line, write "Passages used:" followed by the numbers of the
+    passages whose information you used, separated by commas. For example:
+    Passages used: 2, 4"""
 
 
 # ==========================================
@@ -84,19 +99,15 @@ def create_embedding(text):
 # 4. ASK GEMMA
 # ==========================================
 
-def ask_llm(question, context, example_citation):
-    user_message = (
-        f"SOURCE:\n{context}\n\n"
-        f"EXAMPLE OF A CORRECT SOURCE LINE: Source: ({example_citation})\n\n"
-        f"QUESTION:\n{question}"
-    )
+def ask_llm(question, context):
+    user_message = f"SOURCE:\n{context}\n\nQUESTION:\n{question}"
 
     response = requests.post(
         OLLAMA_CHAT_URL,
         json={
             "model": LLM_MODEL,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": build_system_prompt()},
                 {"role": "user", "content": user_message},
             ],
             "stream": False,
@@ -109,7 +120,40 @@ def ask_llm(question, context, example_citation):
 
 
 # ==========================================
-# 5. MAIN
+# 5. TURN PASSAGE NUMBERS INTO A SOURCE LINE
+# ==========================================
+
+PASSAGES_LINE = re.compile(r"^.*passages?\s+used.*$", re.IGNORECASE | re.MULTILINE)
+
+
+def split_answer_and_sources(answer, passage_labels):
+    """
+    Gemma ends with "Passages used: 1, 4". This removes that line and turns
+    the numbers into real document names and pages taken from the metadata,
+    so the final source line can never contain a made-up name.
+    """
+    matches = list(PASSAGES_LINE.finditer(answer))
+
+    if not matches:
+        return answer.strip(), []
+
+    last = matches[-1]
+    numbers = [int(n) for n in re.findall(r"\d+", last.group(0))]
+
+    cleaned = (answer[:last.start()] + answer[last.end():]).strip()
+
+    sources = []
+    for n in numbers:
+        if 1 <= n <= len(passage_labels):
+            label = passage_labels[n - 1]
+            if label not in sources:
+                sources.append(label)
+
+    return cleaned, sources
+
+
+# ==========================================
+# 6. MAIN
 # ==========================================
 
 def main():
@@ -123,7 +167,7 @@ def main():
     print(question)
 
     # ------------------------------------------
-    # 5a. Convert the question into an embedding
+    # 6a. Convert the question into an embedding
     # ------------------------------------------
     try:
         question_embedding = create_embedding(question)
@@ -132,7 +176,7 @@ def main():
         return
 
     # ------------------------------------------
-    # 5b. Retrieve the most relevant passages
+    # 6b. Retrieve the most relevant passages
     # ------------------------------------------
     results = collection.query(
         query_embeddings=[question_embedding],
@@ -141,7 +185,7 @@ def main():
     )
 
     context_parts = []
-    first_label = None
+    passage_labels = []
 
     print("\nRetrieved passages:")
     print("=" * 60)
@@ -159,37 +203,38 @@ def main():
         label = f"{source}, page {page}"
 
         # Lower distance = closer match to the question.
-        print(f"\nResult {i}  [{label}]  (distance: {distance:.3f})")
+        print(f"\nPassage {i}  [{label}]  (distance: {distance:.3f})")
         print(document)
         print("-" * 60)
 
-        context_parts.append(f"[{label}]\n{document}")
+        context_parts.append(f"PASSAGE {i} ({label}):\n{document}")
+        passage_labels.append(label)
 
-        if first_label is None:
-            first_label = label
-
-    if first_label is None:
+    if not passage_labels:
         print("\nNo passages were retrieved.")
         return
 
     context = "\n\n".join(context_parts)
 
     # ------------------------------------------
-    # 5c. Ask Gemma to answer from those passages
+    # 6c. Ask Gemma to answer from those passages
     # ------------------------------------------
     print(f"\nGenerating answer using {LLM_MODEL}...")
 
-    answer = ask_llm(question, context, first_label)
+    raw_answer = ask_llm(question, context)
 
     # ------------------------------------------
-    # 5d. Show the answer
+    # 6d. Show the answer with a verified source line
     # ------------------------------------------
+    answer, sources = split_answer_and_sources(raw_answer, passage_labels)
+
     print("\nAI-generated answer:")
     print(answer)
 
-    # Safety check: warn if Gemma copied placeholder text instead of a real name.
-    if "document name" in answer.lower():
-        print("\n[WARNING] The answer still contains placeholder source text.")
+    if sources:
+        print("\nSource: " + ", ".join(f"({s})" for s in sources))
+    elif "couldn't find that" not in answer.lower():
+        print("\n[WARNING] Gemma did not report which passages it used.")
 
 
 if __name__ == "__main__":
