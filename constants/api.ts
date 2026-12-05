@@ -21,7 +21,7 @@ export const ENDPOINTS = {
   userSubmissionHistory:   `${API_BASE_URL}/submission-history/`,
   adminTransactionHistory: `${API_BASE_URL}/admin/transaction-history/`,
   officeProcedures: `${API_BASE_URL}/offices/procedures/`,
-  
+
   // ── OTP SECURE ENDPOINTS ───────────────────
   sendSignupOtp:   `${API_BASE_URL}/auth/send-signup-otp/`,
   verifySignupOtp: `${API_BASE_URL}/auth/verify-signup-otp/`,
@@ -33,5 +33,5 @@ export const ENDPOINTS = {
   offices:       `${API_BASE_URL}/offices/`,
   accounts:      `${API_BASE_URL}/accounts/`,
   createAccount: `${API_BASE_URL}/accounts/create/`,
-  requestDeactivation: `${BASE_URL}/request-deactivation/`,
+  requestDeactivation: `${API_BASE_URL}/request-deactivation/`,
 };

@@ -2,6 +2,7 @@ from django.urls import path
 from . import views, views_otp
 from .views import NotificationListView
 from .views import update_full_process
+from .permission_views import permission_defaults, account_permissions
 
 urlpatterns = [
 
@@ -65,4 +66,9 @@ urlpatterns = [
     path('auth/forgot-password/', views_otp.forgot_password),
     path('auth/verify-otp/', views_otp.verify_reset_otp),
     path('auth/reset-password/', views_otp.reset_password),
+
+    # PERMISSIONS
+    path("permissions/defaults/", permission_defaults, name="permission_defaults"), 
+    # path("permissions/defaults/", permission_defaults),
+    path("accounts/<uuid:user_id>/permissions/", account_permissions),
 ]

@@ -256,27 +256,25 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
         </View>
       </ScrollView>
 
-      {/*
-        Rules:
-        - Student -> Chat bubble only
-        - Admin, category list -> Nothing
-        - Admin, inside a category -> Add FAQ
-      */}
       {canManageFAQ ? (
         categoryId && canAddFaq ? (
           <FloatingButtons
+            roleId={me?.role_id}
+            officeId={me?.office_id}
             isAdmin
             adminIcon="add"
             adminTooltip="Add FAQ"
             onAdminPress={() => setShowFAQModal(true)}
           />
         ) : null
-      ) : (
+      ) : Number(roleId) === 1 ? (
         <FloatingButtons
           activeTab="faq"
-          isStudent={Number(roleId) === 1}
+          roleId={roleId}
+          officeId={me?.office_id}
+          isStudent
         />
-      )}
+      ) : null}
 
       <FAQModal
         visible={showFAQModal}

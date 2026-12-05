@@ -162,10 +162,12 @@ export default function ProcessListScreen() {
 
   // Operational Admin can edit from any office.
   // Dean and Dean's Office Staff can edit only from office ID 1.
-  const canAdd = canEditProcedures(
-    me?.role_id,
-    Number(me?.office_id)
-  );
+  const canAdd =
+    canEditProcedures(
+      me?.role_id,
+      Number(me?.office_id)
+    ) ||
+    (Number(me?.role_id) === 3 && Number(me?.office_id) === 2);
 
   const [search, setSearch] = useState("");
   const [selectedOffice, setSelectedOffice] = useState<Office | null>(null);
@@ -542,12 +544,12 @@ export default function ProcessListScreen() {
           adminTooltip="Add Process"
           onAdminPress={() => setShowAddProcessModal(true)}
         />
-      ) : (
+      ) : Number(roleId) === 1 ? (
         <FloatingButtons
           activeTab="faq"
-          isStudent={Number(roleId) === 1}
+          isStudent
         />
-      )}
+      ) : null}
 
       {/* ── Office Info Modal ──
           Header stays fixed; only the body scrolls (if it needs to). */}

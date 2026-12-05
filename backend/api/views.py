@@ -19,6 +19,9 @@ import random
 from django.core.mail import get_connection, send_mail
 from django.conf import settings
 
+from .permissions import grant_targets
+from .permissions import DEAN
+
 from .models import (
     OfficeProcedures,
     Offices,
@@ -57,7 +60,7 @@ def is_office_user(profile):
 
 import re
 
-OPERATIONAL, DEAN, CHAIR, STAFF, FACULTY = 2, 3, 4, 5, 6
+STUDENT, OPERATIONAL, DEAN, CHAIR, STAFF, FACULTY = 1, 2, 3, 4, 5, 6
 
 
 def _profile(request):
@@ -78,7 +81,7 @@ def deny(msg="Not allowed."):
 
 
 DEAN_OFFICE = "Dean's Office"
-DEAN_OFFICE_ID = 1
+DEAN_OFFICE_ID = 2
 
 
 def in_deans_office(p):
@@ -976,6 +979,7 @@ def get_faq_categories(request):
             "faq_count": Faqs.objects.filter(category=category).count(),
             "can_edit": bool(category.procedure_id)
                         and can_edit_procedure(profile, category.procedure_id),
+            "can_grant": account.user_id in grantable_ids,
         })
     return Response(data)
 
@@ -1707,24 +1711,166 @@ def _offices_for(profile, new_role):
     if my == DEAN and new_role == CHAIR:
         return qs.exclude(pk__in=deans.values("pk"))
     if my == DEAN and new_role == STAFF:
-        return qs.filter(office_id=profile.office_id)
+        # Staff created by the Dean must always belong to the Dean's Office,
+        # regardless of an incorrectly configured Dean profile office.
+        return deans
     if my == CHAIR and new_role in (STAFF, FACULTY):
         return qs.filter(office_id=profile.office_id)
     return qs.none()
 
 
-def _manageable(profile):
-    """Accounts this user may list / deactivate."""
-    my = role_of(profile)
-    qs = Users.objects.select_related("role", "office", "auth_user")
-    if my == OPERATIONAL:
-        return qs.filter(role_id=DEAN)
-    if my == DEAN:
+
+
+def _visible_accounts(profile):
+    """
+    Determines which accounts are visible to the currently logged-in user.
+
+    Operational Admin:
+        - Can view Dean, Chairperson, Staff, Faculty, and Student accounts.
+
+    Dean:
+        - Can view Chairpersons in department offices.
+        - Can view Staff in the Dean's Office.
+        - Can view Faculty in department offices.
+
+    Chairperson:
+        - Can view Staff and Faculty within their own office.
+
+    Other roles:
+        - Cannot view accounts through this endpoint.
+    """
+
+    my_role = role_of(profile)
+
+    qs = Users.objects.select_related(
+        "role",
+        "office",
+        "auth_user",
+    ).all()
+
+    # OPERATIONAL ADMIN
+    # Student accounts are visible ONLY to the Operational Admin.
+    if my_role == OPERATIONAL:
         return qs.filter(
-            Q(role_id=CHAIR) | Q(role_id=STAFF, office_id=profile.office_id)
+            role_id__in=[
+                STUDENT,
+                DEAN,
+                CHAIR,
+                STAFF,
+                FACULTY,
+            ]
         )
-    if my == CHAIR:
-        return qs.filter(role_id__in=(STAFF, FACULTY), office_id=profile.office_id)
+
+    # DEAN
+    # Students are intentionally excluded.
+    if my_role == DEAN:
+        return qs.filter(
+            Q(
+                role_id=CHAIR,
+                office_id__in=[3, 4, 5, 6],
+            )
+            |
+            Q(
+                role_id=STAFF,
+                office_id=DEAN_OFFICE_ID,
+            )
+            |
+            Q(
+                role_id=FACULTY,
+                office_id__in=[3, 4, 5, 6],
+            )
+        )
+
+    # CHAIRPERSON
+    # Students are intentionally excluded.
+    if my_role == CHAIR:
+        return qs.filter(
+            role_id__in=[STAFF, FACULTY],
+            office_id=profile.office_id,
+        )
+
+    # Other roles cannot view administrative accounts.
+    return qs.none()
+
+
+def _manageable(profile):
+    """
+    Accounts this administrator can directly deactivate/reactivate.
+
+    Uses role_id and office_id, not created_by.
+    """
+
+    my_role = role_of(profile)
+
+    qs = Users.objects.select_related(
+        "role",
+        "office",
+        "auth_user"
+    )
+
+    # OPERATIONAL ADMIN:
+    # Can directly manage Dean accounts in the Dean's Office.
+    if my_role == OPERATIONAL:
+        return qs.filter(
+            role_id=DEAN,
+            office_id=DEAN_OFFICE_ID
+        )
+
+    # DEAN:
+    # Can directly manage Chairpersons in department offices
+    # and Staff assigned to the Dean's Office.
+    if my_role == DEAN:
+        return qs.filter(
+            Q(
+                role_id=CHAIR
+            ) & ~Q(office_id=DEAN_OFFICE_ID)
+            |
+            Q(
+                role_id=STAFF,
+                office_id=DEAN_OFFICE_ID
+            )
+        )
+
+    # CHAIRPERSON:
+    # Can directly manage Staff and Faculty in their own office.
+    if my_role == CHAIR:
+        return qs.filter(
+            role_id__in=(STAFF, FACULTY),
+            office_id=profile.office_id
+        )
+
+    return qs.none()
+
+
+def _manageable(profile):
+    """Return only lower-level accounts this admin may directly manage.
+
+    Dean and Chairperson are strictly limited to accounts they personally
+    created. For Operational Admin, legacy Dean rows with created_by=NULL are
+    also included because older accounts may predate creator tracking; new
+    Dean accounts should always have created_by populated by create_account().
+    """
+    my_role = role_of(profile)
+    qs = Users.objects.select_related("role", "office", "auth_user")
+
+    if my_role == OPERATIONAL:
+        return qs.filter(role_id=DEAN).filter(
+            Q(created_by_id=profile.user_id) | Q(created_by__isnull=True)
+        )
+
+    if my_role == DEAN:
+        return qs.filter(
+            created_by_id=profile.user_id,
+            role_id__in=(CHAIR, STAFF),
+        )
+
+    if my_role == CHAIR:
+        return qs.filter(
+            created_by_id=profile.user_id,
+            role_id__in=(STAFF, FACULTY),
+            office_id=profile.office_id,
+        )
+
     return qs.none()
 
 
@@ -1753,65 +1899,45 @@ def list_offices(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def create_deactivation_request(request):
-
+    """Students may request deactivation of their own account only."""
     profile = _profile(request)
 
     if not profile:
-        return Response(
-            {"error": "Profile not found"},
-            status=404
-        )
+        return Response({"error": "Profile not found"}, status=404)
 
-    # Only Dean and Chairperson can request deactivation
-    if role_of(profile) not in (DEAN, CHAIR):
-        return deny("You are not allowed to request account deactivation.")
+    if role_of(profile) != STUDENT:
+        return deny("Only students may request account deactivation.")
 
-    target_id = request.data.get("user_id")
+    # Never accept a different target account from the client.
+    supplied_target_id = request.data.get("user_id")
+    if supplied_target_id and str(supplied_target_id) != str(profile.user_id):
+        return deny("You may only request deactivation of your own account.")
+
     reason = (request.data.get("reason") or "").strip()
+    if not reason:
+        return Response({"error": "A reason is required."}, status=400)
 
-    if not target_id or not reason:
-        return Response(
-            {"error": "User ID and reason are required."},
-            status=400
-        )
+    if not profile.auth_user or not profile.auth_user.is_active:
+        return Response({"error": "Your account is already inactive."}, status=400)
 
-    # Only accounts managed by the requester
-    target = _manageable(profile).filter(
-        user_id=target_id
-    ).first()
-
-    if not target:
-        return deny("You cannot manage this account.")
-
-    if not target.auth_user or not target.auth_user.is_active:
-        return Response(
-            {"error": "This account is already inactive."},
-            status=400
-        )
-
-    # Prevent duplicate pending requests
     pending = AccountDeactivationRequests.objects.filter(
-        target_user=target,
-        status=AccountDeactivationRequests.STATUS_PENDING
+        target_user=profile,
+        status=AccountDeactivationRequests.STATUS_PENDING,
     ).exists()
-
     if pending:
-        return Response(
-            {"error": "A pending deactivation request already exists."},
-            status=400
-        )
+        return Response({"error": "A pending deactivation request already exists."}, status=400)
 
     deactivation = AccountDeactivationRequests.objects.create(
-        target_user=target,
+        target_user=profile,
         requested_by=profile,
         reason=reason,
-        status=AccountDeactivationRequests.STATUS_PENDING
+        status=AccountDeactivationRequests.STATUS_PENDING,
     )
 
     return Response({
         "message": "Deactivation request submitted successfully.",
         "request_id": deactivation.request_id,
-        "status": deactivation.status
+        "status": deactivation.status,
     }, status=201)
 
 
@@ -2009,21 +2135,34 @@ def get_assignable_procedure_offices(request):
 @permission_classes([IsAuthenticated])
 def list_accounts(request):
     profile = _profile(request)
+
     if not profile or role_of(profile) not in CAN_CREATE:
         return deny("Unauthorized")
-    accounts = _manageable(profile).order_by("-created_at")
-    return Response([
-        {
-            "user_id": str(a.user_id),
-            "id_number": a.id_number,
-            "student_name": _full_name(a),
-            "email": a.email,
-            "role_id": a.role.role_id if a.role else None,
-            "office_name": a.office.office_name if a.office else None,
-            "is_active": bool(a.auth_user and a.auth_user.is_active),
-        }
-        for a in accounts
-    ])
+
+    accounts = _visible_accounts(profile).order_by("-created_at", "-user_id")
+    manageable_ids = set(_manageable(profile).values_list("user_id", flat=True))
+    grantable_ids = set(grant_targets(profile).values_list("user_id", flat=True))
+
+    data = []
+    for account in accounts:
+        can_manage = account.user_id in manageable_ids
+        data.append({
+            "user_id": str(account.user_id),
+            "id_number": account.id_number,
+            "student_name": _full_name(account),
+            "email": account.email,
+            "role_id": account.role.role_id if account.role else None,
+            "office_id": account.office_id,
+            "office_name": account.office.office_name if account.office else None,
+            "is_active": bool(account.auth_user and account.auth_user.is_active),
+            "can_manage": can_manage,
+            "can_grant": account.user_id in grantable_ids,
+            # Every manageable admin account is directly deactivated by its creator.
+            # Student requests use the separate self-request endpoint above.
+            "deactivation_mode": "direct" if can_manage else "none",
+        })
+
+    return Response(data)
 
 
 @api_view(["POST"])
@@ -2122,59 +2261,63 @@ def create_account(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def set_account_active(request, user_id):
-
+    """Creator-only direct deactivation/reactivation for managed admin accounts."""
     profile = _profile(request)
-
     if not profile or role_of(profile) not in CAN_CREATE:
         return deny("Unauthorized")
 
-    target = _manageable(profile).filter(
-        user_id=user_id
-    ).first()
-
+    target = _manageable(profile).filter(user_id=user_id).first()
     if not target or not target.auth_user:
         return deny("You cannot manage this account.")
 
     make_active = request.data.get("active")
-
     if not isinstance(make_active, bool):
-        return Response(
-            {"error": "Active must be true or false."},
-            status=400
+        return Response({"error": "Active must be true or false."}, status=400)
+
+    if make_active:
+        if target.auth_user.is_active:
+            return Response({"error": "This account is already active."}, status=400)
+
+        others = Users.objects.filter(auth_user__is_active=True).exclude(pk=target.pk)
+        if target.role_id == DEAN and others.filter(role_id=DEAN).exists():
+            return Response({"error": "Another Dean is already active."}, status=400)
+        if target.role_id == CHAIR and others.filter(
+            role_id=CHAIR, office_id=target.office_id
+        ).exists():
+            return Response({
+                "error": "Another Chairperson is already active for this office."
+            }, status=400)
+
+        target.auth_user.is_active = True
+        target.auth_user.save(update_fields=["is_active"])
+        return Response({"message": "Account reactivated successfully.", "is_active": True})
+
+    reason = (request.data.get("reason") or "").strip()
+    if not reason:
+        return Response({"error": "A deactivation reason is required."}, status=400)
+
+    if not target.auth_user.is_active:
+        return Response({"error": "This account is already inactive."}, status=400)
+
+    with transaction.atomic():
+        target.auth_user.is_active = False
+        target.auth_user.save(update_fields=["is_active"])
+
+        # Invalidate existing authentication tokens so the account is logged out.
+        Token.objects.filter(user=target.auth_user).delete()
+
+        AccountDeactivationRequests.objects.create(
+            target_user=target,
+            requested_by=profile,
+            approved_by=profile,
+            reason=reason,
+            status=AccountDeactivationRequests.STATUS_APPROVED,
+            remarks=f"Directly deactivated by the account creator (role {role_of(profile)}).",
+            reviewed_at=timezone.now(),
         )
-
-    # Deactivation must go through Operational Admin approval
-    if not make_active:
-        return Response({
-            "error": "Direct deactivation is disabled. Submit a deactivation request for Operational Admin approval."
-        }, status=403)
-
-    # Reactivation must respect the one-active-per-seat rule
-    others = Users.objects.filter(
-        auth_user__is_active=True
-    ).exclude(pk=target.pk)
-
-    if target.role_id == DEAN and others.filter(
-        role_id=DEAN
-    ).exists():
-        return Response(
-            {"error": "Another Dean is already active."},
-            status=400
-        )
-
-    if target.role_id == CHAIR and others.filter(
-        role_id=CHAIR,
-        office_id=target.office_id
-    ).exists():
-        return Response(
-            {"error": "Another Chairperson is already active for this office."},
-            status=400
-        )
-
-    target.auth_user.is_active = True
-    target.auth_user.save(update_fields=["is_active"])
 
     return Response({
-        "message": "Account reactivated successfully.",
-        "is_active": True
+        "message": "Account deactivated successfully.",
+        "is_active": False,
     })
+
