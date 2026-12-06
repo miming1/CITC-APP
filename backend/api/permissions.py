@@ -212,7 +212,19 @@ DELEGABLE = [
     REPORTS_VIEW_OFFICE,
 ]
 
+# Default permissions that an authorized administrator may restrict.
+# Critical account-management and content-management permissions
+# remain protected.
 
+RESTRICTABLE_DEFAULTS = {
+    CONTENT_VIEW_OWN,
+    TRACKING_VIEW_OFFICE,
+    TRACKING_VIEW_ASSIGNED,
+    TRACKING_UPDATE,
+    LOGS_VIEW_OFFICE,
+    TRANSACTIONS_VIEW_OFFICE,
+    REPORTS_VIEW_OFFICE,
+}
 # ============================================================
 # ROLE AND DEFAULT HELPERS
 # ============================================================
@@ -237,11 +249,14 @@ def default_permissions(p):
 # ============================================================
 # EFFECTIVE PERMISSIONS
 # ============================================================
-
 def effective_permissions(p):
+    now = timezone.now()
     base = set(default_permissions(p))
 
-    rows = UserPermissions.objects.filter(user=p)
+    rows = UserPermissions.objects.filter(user=p).filter(
+        Q(starts_at__isnull=True) | Q(starts_at__lte=now),
+        Q(ends_at__isnull=True) | Q(ends_at__gte=now),
+    )
 
     grants = {
         row.permission
@@ -255,13 +270,7 @@ def effective_permissions(p):
         if row.effect == "revoke"
     }
 
-    perms = base | grants
-
-    # Legacy revocations cannot remove default permissions.
-    perms -= revoked - base
-
-    return perms
-
+    return (base | grants) - revoked
 
 def has_perm(p, key):
     return key in effective_permissions(p)
@@ -345,21 +354,20 @@ def can_update_tracking(p, req_doc):
 # ============================================================
 # PERMISSION GRANTING SCOPE
 # ============================================================
-
 def grant_targets(p):
     """
-    Return accounts whose additional permissions this user may grant.
+    Return accounts whose permissions this user may manage.
 
     Operational Admin:
-        Dean accounts they manage, including legacy accounts
-        without a creator.
+        Dean accounts.
 
     Dean:
-        Chairpersons and Dean's Office Staff they created.
+        All Chairpersons in department offices.
+        All Staff in the Dean's Office.
         Faculty in department offices for interim arrangements.
 
     Chairperson:
-        Staff and Faculty they created in their own office.
+        All Staff and Faculty in their own office.
     """
     from .models import Users
 
@@ -374,23 +382,22 @@ def grant_targets(p):
 
     role = role_of(p)
 
+    # OPERATIONAL ADMIN
     if role == OPERATIONAL:
         return qs.filter(
             role_id=DEAN,
-        ).filter(
-            Q(created_by=p) | Q(created_by__isnull=True)
+            office_id=DEAN_OFFICE_ID,
         )
 
+    # DEAN
     if role == DEAN:
-        return Users.objects.filter(
+        return qs.filter(
             Q(
-                created_by=p,
                 role_id=CHAIR,
                 office_id__in=(3, 4, 5, 6),
             )
             |
             Q(
-                created_by=p,
                 role_id=STAFF,
                 office_id=DEAN_OFFICE_ID,
             )
@@ -401,18 +408,18 @@ def grant_targets(p):
             )
         )
 
+    # CHAIRPERSON
     if role == CHAIR:
+
         if not p.office_id:
             return qs.none()
 
         return qs.filter(
-            created_by=p,
             role_id__in=(STAFF, FACULTY),
             office_id=p.office_id,
         )
 
     return qs.none()
-
 
 # ============================================================
 # DELEGATION RULES
@@ -429,17 +436,11 @@ def can_delegate(granter, key):
 # ============================================================
 # CHECKLIST GENERATION
 # ============================================================
-
 def _build_checklist(granter, base, effective=None):
-    """
-    Return:
-    - all default permissions as checked and locked
-    - authorized additional permissions as optional checkboxes
 
-    Default permissions cannot be unchecked.
-    """
-
-    effective = set(effective if effective is not None else base)
+    effective = set(
+        effective if effective is not None else base
+    )
 
     available = set(base)
 
@@ -450,25 +451,30 @@ def _build_checklist(granter, base, effective=None):
     result = []
 
     for key in PERMISSION_ORDER:
+
         if key not in available:
             continue
 
         is_default = key in base
+
+        can_toggle = (
+            (is_default and key in RESTRICTABLE_DEFAULTS)
+            or (
+                not is_default
+                and can_delegate(granter, key)
+            )
+        )
 
         result.append({
             "key": key,
             "label": LABELS[key],
             "default": is_default,
             "enabled": key in effective,
-            "can_toggle": (
-                not is_default
-                and can_delegate(granter, key)
-            ),
+            "can_toggle": can_toggle,
             "is_additional": not is_default,
         })
 
     return result
-
 
 def checklist_defaults(granter, role_id, office_id):
     """Checklist for the Create Account form."""
@@ -498,7 +504,6 @@ def checklist_for(granter, target):
 # ============================================================
 # APPLY ADDITIONAL PERMISSION GRANTS
 # ============================================================
-
 def apply_permission_changes(
     granter,
     target,
@@ -507,34 +512,64 @@ def apply_permission_changes(
     ends_at=None,
     note=None,
 ):
-    """
-    wanted:
-        {
-            "tracking.view_office": True,
-            "reports.view_office": True
-        }
-
-    With dates:
-        Creates temporary additional grants only.
-
-    Without dates:
-        Creates permanent additional grants.
-
-    False:
-        Removes an existing permanent additional grant.
-        It never revokes a default permission.
-
-    Call inside transaction.atomic().
-    """
 
     base = default_permissions(target)
     is_interim = bool(starts_at or ends_at)
 
     for key, enabled in wanted.items():
 
+        if is_interim and key in base:
+            raise PermissionError(
+                "Interim grants cannot change default permissions."
+            )
+
+        if key in base:
+
+            if key not in RESTRICTABLE_DEFAULTS:
+                if not enabled:
+                    raise PermissionError(
+                        f"'{key}' is a protected default permission."
+                    )
+                continue
+
+            # A restrictable default is enabled by default.
+            # Save a permanent revocation when unchecked.
+            if enabled:
+
+                UserPermissions.objects.filter(
+                    user=target,
+                    permission=key,
+                    effect="revoke",
+                    starts_at__isnull=True,
+                    ends_at__isnull=True,
+                ).delete()
+
+            else:
+
+                UserPermissions.objects.filter(
+                    user=target,
+                    permission=key,
+                    effect="revoke",
+                    starts_at__isnull=True,
+                    ends_at__isnull=True,
+                ).delete()
+
+                UserPermissions.objects.create(
+                    user=target,
+                    permission=key,
+                    effect="revoke",
+                    granted_by=granter,
+                    starts_at=None,
+                    ends_at=None,
+                    note=note,
+                )
+
+            continue
+
+        # Non-default permissions must be delegable.
         if key not in DELEGABLE:
             raise PermissionError(
-                f"'{key}' is not an assignable additional permission."
+                f"'{key}' is not an assignable permission."
             )
 
         if not can_delegate(granter, key):
@@ -542,13 +577,6 @@ def apply_permission_changes(
                 f"You cannot assign '{key}'."
             )
 
-        # Default permissions cannot be changed.
-        if key in base and not enabled:
-            raise PermissionError(
-                f"'{key}' is a default permission and cannot be removed."
-            )
-
-        # Interim permissions are additional grants only.
         if is_interim and not enabled:
             raise PermissionError(
                 "Interim permissions can only add permissions."
@@ -557,20 +585,17 @@ def apply_permission_changes(
         if (
             role_of(granter) == DEAN
             and role_of(target) == FACULTY
-            and (starts_at is None or ends_at is None)
+            and not is_interim
         ):
             raise PermissionError(
-                "Deans can only grant additional permissions to Faculty accounts temporarily."
+                "Deans can only grant additional permissions "
+                "to Faculty accounts temporarily."
             )
 
         if enabled:
-            # No need to store a grant if the target already has
-            # the permission by default.
-            if key in base:
-                continue
 
-            # Avoid creating a duplicate permanent grant.
             if not is_interim:
+
                 exists = UserPermissions.objects.filter(
                     user=target,
                     permission=key,
@@ -593,8 +618,7 @@ def apply_permission_changes(
             )
 
         else:
-            # Only remove permanent additional grants.
-            # Existing temporary grants are not removed here.
+
             UserPermissions.objects.filter(
                 user=target,
                 permission=key,
@@ -603,6 +627,5 @@ def apply_permission_changes(
                 ends_at__isnull=True,
             ).delete()
 
-    # Clear cached permissions after changes.
     if hasattr(target, "_perms_cache"):
         delattr(target, "_perms_cache")

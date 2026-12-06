@@ -245,7 +245,7 @@ export default function AdminDashboard() {
       border={colors.border}
       text={colors.text}
       sub={colors.icon}
-      onPress={() => router.push("/manage-accounts")}
+      onPress={() => router.push("/ManageAccounts")}
     />
   );
 

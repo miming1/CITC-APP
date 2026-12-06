@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -11,12 +11,12 @@ import {
   TouchableOpacity,
   View,
   useColorScheme,
-  useWindowDimensions,
+  useWindowDimensions
 } from "react-native";
 
 import Header from "@/components/Universal Components/Header";
 import Dropdown from "@/components/User Components/StudentDetailsDropdown";
-import { ENDPOINTS } from "../constants/api";
+import { API_BASE_URL, ENDPOINTS } from "../constants/api";
 import { Colors } from "../constants/theme";
 import { getStoredToken } from "../lib/tokenStore";
 
@@ -82,6 +82,18 @@ export default function EditProfile() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const [deactivationModalVisible, setDeactivationModalVisible] =
+  useState(false);
+
+  const [deactivationReason, setDeactivationReason] =
+    useState("");
+
+  const [activeSubmissions, setActiveSubmissions] =
+    useState<any[]>([]);
+
+  const [loadingSubmissions, setLoadingSubmissions] =
+    useState(false);
 
   // =========================
   // LOAD TOKEN
@@ -235,34 +247,77 @@ export default function EditProfile() {
   // =========================
   // REQUEST ACCOUNT DEACTIVATION
   // =========================
-  const handleDeactivate = () => {
-    Alert.alert(
-      "Request Account Deactivation",
-      "Are you sure you want to request account deactivation? Your request will be submitted to the administrator for review.",
-      [
+  const handleDeactivate = async () => {
+
+    setDeactivationReason("");
+    setActiveSubmissions([]);
+    setDeactivationModalVisible(true);
+
+    if (!token) {
+      setMessage("Please log in again.");
+      setDeactivationModalVisible(false);
+      return;
+    }
+
+    setLoadingSubmissions(true);
+
+    try {
+
+      const res = await fetch(
+        `${API_BASE_URL}/requests/active/`,
         {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Submit Request",
-          style: "destructive",
-          onPress: submitDeactivationRequest,
-        },
-      ]
-    );
+          headers: {
+            Authorization: `Token ${token}`,
+          },
+        }
+      );
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Failed to load active submissions."
+        );
+      }
+
+      setActiveSubmissions(
+        Array.isArray(data) ? data : data.results ?? []
+      );
+
+    } catch (err) {
+
+      console.error("Active submissions error:", err);
+
+      setMessage(
+        "Unable to load your active submissions. Please try again."
+      );
+
+      setDeactivationModalVisible(false);
+
+    } finally {
+
+      setLoadingSubmissions(false);
+
+    }
   };
   
   const submitDeactivationRequest = async () => {
+
     if (!token) {
       setMessage("Not authenticated. Please log in again.");
       return;
     }
-  
+
+    if (!deactivationReason.trim()) {
+      setMessage("Please provide a reason for deactivation.");
+      return;
+    }
+
     setSaving(true);
     setMessage("");
-  
+
     try {
+
       const res = await fetch(
         ENDPOINTS.requestDeactivation,
         {
@@ -271,37 +326,47 @@ export default function EditProfile() {
             "Content-Type": "application/json",
             Authorization: `Token ${token}`,
           },
+          body: JSON.stringify({
+            reason: deactivationReason.trim(),
+          }),
         }
       );
-  
+
       const data = await res.json();
-  
+
       if (res.status === 401) {
         setMessage(
           "Your session has expired. Please log in again."
         );
         return;
       }
-  
+
       if (!res.ok) {
         setMessage(
           data.error || "Failed to submit deactivation request."
         );
         return;
       }
-  
+
+      setDeactivationModalVisible(false);
+      setDeactivationReason("");
+
       setMessage(
-        data.message ||
-        "Your account deactivation request has been submitted successfully."
+        "Your account deactivation request has been submitted successfully. It is now waiting for administrator review."
       );
-  
+
     } catch (err) {
+
       console.error(err);
+
       setMessage(
         "Server error while submitting your request."
       );
+
     } finally {
+
       setSaving(false);
+
     }
   };
 
@@ -419,7 +484,6 @@ export default function EditProfile() {
 
           <TextInput
             value={form.id_number}
-            onFocus={() => handleChange("id_number", "")}
             onChangeText={(text) =>
               handleChange(
                 "id_number",
@@ -447,7 +511,6 @@ export default function EditProfile() {
 
           <TextInput
             value={form.email}
-            onFocus={() => handleChange("email", "")}
             keyboardType="email-address"
             onChangeText={(text) =>
               handleChange("email", text)
@@ -475,7 +538,6 @@ export default function EditProfile() {
 
               <TextInput
                 value={form.first_name}
-                onFocus={() => handleChange("first_name", "")}
                 onChangeText={(text) =>
                   handleChange("first_name", text)
                 }
@@ -501,7 +563,6 @@ export default function EditProfile() {
 
               <TextInput
                 value={form.last_name}
-                onFocus={() => handleChange("last_name", "")}
                 onChangeText={(text) =>
                   handleChange("last_name", text)
                 }
@@ -559,7 +620,6 @@ export default function EditProfile() {
           <TextInput
             secureTextEntry
             value={password}
-            onFocus={() => setPassword("")}
             onChangeText={setPassword}
             placeholder="Leave empty to keep current password"
             placeholderTextColor={
@@ -612,6 +672,228 @@ export default function EditProfile() {
           
         </View>
       </ScrollView>
+
+      {/* DEACTIVATION MODAL */}
+      <Modal
+        visible={deactivationModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeactivationModalVisible(false)}
+      >
+        <View style={{
+          flex: 1,
+          backgroundColor: "rgba(0,0,0,0.5)",
+          justifyContent: "center",
+          alignItems: "center",
+          padding: 20,
+        }}>
+
+          <View style={{
+            width: "100%",
+            maxWidth: 480,
+            maxHeight: "85%",
+            backgroundColor: colors.background,
+            borderRadius: 18,
+            padding: 22,
+          }}>
+
+            <ScrollView showsVerticalScrollIndicator>
+
+              <Text style={{
+                fontSize: 20,
+                fontWeight: "700",
+                color: colors.text,
+                marginBottom: 8,
+              }}>
+                Request Account Deactivation
+              </Text>
+
+              <Text style={{
+                color: colors.icon,
+                fontSize: 14,
+                lineHeight: 21,
+                marginBottom: 16,
+              }}>
+                Are you sure you want to request the deactivation of your account?
+                Your request will be reviewed by the Operational Admin.
+              </Text>
+
+              <View style={{
+                backgroundColor: colorScheme === "dark" ? "#3B2F12" : "#FEF3C7",
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 18,
+              }}>
+
+                <Text style={{
+                  color: colorScheme === "dark" ? "#FDE68A" : "#92400E",
+                  fontSize: 13,
+                  lineHeight: 20,
+                }}>
+                  If approved, you will lose access to your account.
+                  Your unfinished submissions will be archived from active
+                  processing. However, your submission records and history
+                  will be retained.
+                </Text>
+
+              </View>
+
+              <Text style={{
+                color: colors.text,
+                fontSize: 15,
+                fontWeight: "700",
+                marginBottom: 10,
+              }}>
+                Your Active Submissions
+              </Text>
+
+              {loadingSubmissions ? (
+
+                <ActivityIndicator
+                  size="large"
+                  color={colors.tint}
+                  style={{ marginVertical: 20 }}
+                />
+
+              ) : activeSubmissions.length === 0 ? (
+
+                <Text style={{
+                  color: colors.icon,
+                  fontSize: 13,
+                  marginBottom: 16,
+                }}>
+                  You currently have no active submissions.
+                </Text>
+
+              ) : (
+
+                activeSubmissions.map((item, index) => (
+
+                  <View
+                    key={item.request_id ?? index}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      borderRadius: 10,
+                      padding: 12,
+                      marginBottom: 10,
+                    }}
+                  >
+
+                    <Text style={{
+                      color: colors.text,
+                      fontWeight: "700",
+                      fontSize: 14,
+                    }}>
+                      {item.document_name || item.procedure_name || "Submission"}
+                    </Text>
+
+                    <Text style={{
+                      color: colors.icon,
+                      fontSize: 12,
+                      marginTop: 4,
+                    }}>
+                      Procedure: {item.procedure_name || "Not available"}
+                    </Text>
+
+                    <Text style={{
+                      color: colors.icon,
+                      fontSize: 12,
+                      marginTop: 4,
+                    }}>
+                      Reference: {item.reference_code || "Not available"}
+                    </Text>
+
+                    <Text style={{
+                      color: colors.icon,
+                      fontSize: 12,
+                      marginTop: 4,
+                    }}>
+                      Status: {item.status || "Pending"}
+                    </Text>
+
+                  </View>
+
+                ))
+
+              )}
+
+              <Text style={{
+                color: colors.text,
+                fontSize: 14,
+                fontWeight: "700",
+                marginTop: 10,
+                marginBottom: 6,
+              }}>
+                Reason for Deactivation
+              </Text>
+
+              <TextInput
+                value={deactivationReason}
+                onChangeText={setDeactivationReason}
+                placeholder="Enter your reason..."
+                placeholderTextColor={colors.icon}
+                multiline
+                textAlignVertical="top"
+                style={{
+                  minHeight: 100,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 10,
+                  padding: 12,
+                  color: colors.text,
+                  marginBottom: 18,
+                }}
+              />
+
+              <TouchableOpacity
+                disabled={saving || loadingSubmissions}
+                onPress={submitDeactivationRequest}
+                style={{
+                  backgroundColor: "#DC2626",
+                  borderRadius: 10,
+                  paddingVertical: 13,
+                  alignItems: "center",
+                  opacity: saving || loadingSubmissions ? 0.6 : 1,
+                }}
+              >
+
+                {saving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={{
+                    color: "#FFFFFF",
+                    fontWeight: "700",
+                  }}>
+                    Submit Deactivation Request
+                  </Text>
+                )}
+
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={saving}
+                onPress={() => setDeactivationModalVisible(false)}
+                style={{
+                  alignItems: "center",
+                  paddingVertical: 14,
+                }}
+              >
+                <Text style={{
+                  color: colors.icon,
+                  fontWeight: "600",
+                }}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+            </ScrollView>
+
+          </View>
+
+        </View>
+      </Modal>
+
     </KeyboardAvoidingView>
   );
 }

@@ -178,6 +178,10 @@ export default function ProcessListScreen() {
   const [showAddProcessModal, setShowAddProcessModal] = useState(false);
   const [message, setMessage] = useState("");
 
+  const normalizedRoleId = Array.isArray(roleId)
+    ? Number(roleId[0])
+    : Number(roleId);
+
   const loadProcedures = async () => {
     try {
       setLoading(true);
@@ -275,7 +279,7 @@ export default function ProcessListScreen() {
       pathname: "/ProcedureTab",
       params: {
         id: item.procedure_id,
-        roleId: String(roleId),
+        roleId: String(normalizedRoleId),
       },
     });
   }
@@ -296,7 +300,7 @@ export default function ProcessListScreen() {
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
       <Header
         title="Procedures"
-        roleId={roleId as string}
+        roleId={String(normalizedRoleId)}
         adminMode={admin_mode as string}
       />
 
@@ -548,6 +552,7 @@ export default function ProcessListScreen() {
         <FloatingButtons
           activeTab="faq"
           isStudent
+          roleId={normalizedRoleId}
         />
       ) : null}
 
