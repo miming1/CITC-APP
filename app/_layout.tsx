@@ -49,6 +49,7 @@ export default function RootLayout() {
          <Stack.Screen name="SubmissionHistory" />
          <Stack.Screen name="manage-accounts" />
          <Stack.Screen name="Notifications" />
+         <Stack.Screen name="TransactionLogs" />
 
         </Stack>
         <StatusBar style="auto" />

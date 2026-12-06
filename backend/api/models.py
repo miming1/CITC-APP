@@ -380,6 +380,11 @@ class RequestDocuments(models.Model):
         default=False
     )
 
+    assignee = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="assigned_documents")
+    receiver = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="received_documents")
+
     class Meta:
         db_table = "request_documents"
 
@@ -444,3 +449,17 @@ class AccountDeactivationRequests(models.Model):
 
     def __str__(self):
         return f"Deactivation request #{self.request_id} - {self.status}"
+
+class UserPermissions(models.Model):
+    user = models.ForeignKey(Users, on_delete=models.CASCADE, related_name="permission_overrides")
+    permission = models.CharField(max_length=50)
+    effect = models.CharField(max_length=6, default="grant")  # "grant" | "revoke"
+    granted_by = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="permissions_given")
+    starts_at = models.DateTimeField(null=True, blank=True)   # null = permanent
+    ends_at = models.DateTimeField(null=True, blank=True)     # interim end date
+    note = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "user_permissions"

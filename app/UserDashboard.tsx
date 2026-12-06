@@ -450,6 +450,7 @@ export default function UserDashboard() {
 
       <FloatingButtons
         activeTab="faq"
+        roleId={1}
         isStudent
       />
     </SafeAreaView>

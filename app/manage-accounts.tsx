@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -27,6 +28,20 @@ const CAN_CREATE: Record<number, number[]> = {
   3: [4, 5],
   4: [5, 6],
 };
+/*
+// UI mirror of grant_targets() in permissions.py: whose permissions can I edit?
+// Dean -> Chairperson, Staff, Faculty (college-wide) | Chairperson -> Staff, Faculty of own office
+function canGrantTo(myRole: number | null, myOfficeId: number | null, a: Account) {
+  // Only accounts the current Dean/Chairperson created are eligible.
+  if (!a.can_manage || !a.is_active) return false;
+  if (myRole === 3) return [4, 5].includes(a.role_id);
+  if (myRole === 4) return [5, 6].includes(a.role_id) && a.office_id === myOfficeId;
+  return false;
+}
+*/
+function canGrantTo(a: Account) {
+  return a.can_grant && a.is_active;
+}
 
 const LABELS: Record<number, string> = {
   1: "Student",
@@ -47,6 +62,7 @@ const ROLE_COLORS: Record<number, string> = {
 
 const GOLD = "#EBA937";
 const PAGE_SIZE = 25;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 type Office = { office_id: number; office_name: string };
 type Account = {
@@ -55,8 +71,27 @@ type Account = {
   student_name: string | null;
   email: string | null;
   role_id: number;
+  office_id: number | null;
   office_name: string | null;
   is_active: boolean;
+
+  can_manage: boolean;
+  can_grant: boolean;
+  deactivation_mode: "direct" | "request" | "none";
+};
+
+type PermItem = {
+  key: string;
+  label: string;
+  default: boolean;
+  enabled: boolean;
+  can_toggle: boolean;
+};
+type TempGrant = {
+  permission: string;
+  starts_at: string | null;
+  ends_at: string;
+  note: string | null;
 };
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -131,6 +166,50 @@ function Field({
     <View style={[styles.field, style]}>
       <Text style={[styles.label, { color }]}>{label}</Text>
       {children}
+    </View>
+  );
+}
+
+// Permission checklist: defaults come pre-ticked, locked rows can't be changed
+function PermissionChecklist({
+  items,
+  values,
+  onToggle,
+  lockedKeys,
+  colors,
+}: {
+  items: PermItem[];
+  values: Record<string, boolean>;
+  onToggle: (key: string) => void;
+  lockedKeys?: Set<string>;
+  colors: typeof Colors.light;
+}) {
+  return (
+    <View style={{ gap: 2 }}>
+      {items.map((item) => {
+        const locked = !item.can_toggle || !!lockedKeys?.has(item.key);
+        const checked = !!values[item.key];
+        return (
+          <TouchableOpacity
+            key={item.key}
+            activeOpacity={0.7}
+            disabled={locked}
+            onPress={() => onToggle(item.key)}
+            style={[styles.permRow, locked && { opacity: 0.5 }]}
+          >
+            <MaterialIcons
+              name={checked ? "check-box" : "check-box-outline-blank"}
+              size={22}
+              color={checked ? GOLD : colors.icon}
+            />
+            <Text style={{ flex: 1, fontSize: 13, color: colors.text }}>{item.label}</Text>
+            {item.default && (
+              <Text style={{ fontSize: 11, color: colors.icon, fontWeight: "600" }}>default</Text>
+            )}
+            {!item.can_toggle && <MaterialIcons name="lock-outline" size={14} color={colors.icon} />}
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 }
@@ -232,12 +311,16 @@ function AccountRow({
   isDark,
   colors,
   onToggle,
+  canGrant,
+  onPermissions,
 }: {
   a: Account;
   table: boolean;
   isDark: boolean;
   colors: typeof Colors.light;
   onToggle: (a: Account) => void;
+  canGrant: boolean;
+  onPermissions: (a: Account) => void;
 }) {
   const name = cleanName(a.student_name);
   const roleColor = ROLE_COLORS[a.role_id] ?? colors.icon;
@@ -292,17 +375,40 @@ function AccountRow({
   );
 
   const actionColor = a.is_active ? "#DC2626" : "#16A34A";
-  const actionBtn = (
+
+  const actionLabel = !a.is_active ? "Reactivate" : "Deactivate";
+
+  const actionBtn = a.can_manage ? (
     <TouchableOpacity
       onPress={() => onToggle(a)}
       hitSlop={6}
-      style={[styles.actionBtn, { borderColor: actionColor + "66" }]}
+      style={[
+        styles.actionBtn,
+        { borderColor: actionColor + "66" }
+      ]}
     >
-      <Text style={{ color: actionColor, fontWeight: "700", fontSize: 12 }}>
-        {a.is_active ? "Deactivate" : "Reactivate"}
+      <Text
+        style={{
+          color: actionColor,
+          fontWeight: "700",
+          fontSize: 12
+        }}
+      >
+        {actionLabel}
       </Text>
     </TouchableOpacity>
-  );
+  ) : null;
+
+  const permBtn =
+    canGrant && a.is_active ? (
+      <TouchableOpacity
+        onPress={() => onPermissions(a)}
+        hitSlop={6}
+        style={[styles.actionBtn, { borderColor: GOLD + "99" }]}
+      >
+        <Text style={{ color: GOLD, fontWeight: "700", fontSize: 12 }}>Permissions</Text>
+      </TouchableOpacity>
+    ) : null;
 
   if (table) {
     return (
@@ -327,6 +433,7 @@ function AccountRow({
         </Text>
         <View style={styles.colAction}>
           {statusPill}
+          {permBtn}
           {actionBtn}
         </View>
       </View>
@@ -355,9 +462,72 @@ function AccountRow({
       </View>
       <View style={{ alignItems: "flex-end", gap: 6 }}>
         {statusPill}
+        {permBtn}
         {actionBtn}
       </View>
     </View>
+  );
+}
+
+
+function formatLocalDate(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalDate(value: string) {
+  const [y, m, d] = value.split("-").map(Number);
+  return y && m && d ? new Date(y, m - 1, d) : new Date();
+}
+
+function CalendarDateField({
+  label, value, onChange, colors, surface, inputBg,
+}: {
+  label: string; value: string; onChange: (value: string) => void;
+  colors: typeof Colors.light; surface: string; inputBg: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => {
+    const d = parseLocalDate(value || formatLocalDate(new Date()));
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const firstDay = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cells = [...Array(firstDay).fill(0), ...Array.from({ length: days }, (_, i) => i + 1)];
+  const selected = value ? parseLocalDate(value) : null;
+  const monthLabel = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  return (
+    <>
+      <Field label={label} color={colors.text}>
+        <TouchableOpacity onPress={() => { setMonth(new Date((selected || new Date()).getFullYear(), (selected || new Date()).getMonth(), 1)); setOpen(true); }}
+          style={[styles.select, { backgroundColor: inputBg, borderColor: colors.border }]}>
+          <MaterialIcons name="calendar-today" size={16} color={colors.icon} />
+          <Text style={{ flex: 1, color: value ? colors.text : colors.icon, fontSize: 14 }}>{value || "Select date"}</Text>
+          <MaterialIcons name="keyboard-arrow-down" size={20} color={colors.icon} />
+        </TouchableOpacity>
+      </Field>
+      <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.pickerBackdrop} onPress={() => setOpen(false)}>
+          <Pressable onPress={() => {}} style={{ width: "100%", maxWidth: 360, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: surface }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+              <TouchableOpacity onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} hitSlop={10}><MaterialIcons name="chevron-left" size={26} color={colors.text} /></TouchableOpacity>
+              <Text style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>{monthLabel}</Text>
+              <TouchableOpacity onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} hitSlop={10}><MaterialIcons name="chevron-right" size={26} color={colors.text} /></TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+              {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => <View key={day} style={{ width: '14.2857%', alignItems: 'center', paddingVertical: 7 }}><Text style={{ color: colors.icon, fontSize: 11, fontWeight: '700' }}>{day}</Text></View>)}
+              {cells.map((day, index) => {
+                const active = !!day && !!selected && selected.getFullYear() === month.getFullYear() && selected.getMonth() === month.getMonth() && selected.getDate() === day;
+                return <TouchableOpacity key={`${month.getFullYear()}-${month.getMonth()}-${index}`} disabled={!day} onPress={() => { onChange(formatLocalDate(new Date(month.getFullYear(), month.getMonth(), day))); setOpen(false); }} style={{ width: '14.2857%', height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: active ? GOLD : 'transparent' }}><Text style={{ color: active ? '#fff' : day ? colors.text : 'transparent', fontWeight: active ? '800' : '500' }}>{day || ' '}</Text></TouchableOpacity>;
+              })}
+            </View>
+            <TouchableOpacity onPress={() => { onChange(""); setOpen(false); }} style={{ alignItems: 'center', paddingTop: 10 }}><Text style={{ color: colors.icon, fontWeight: '600' }}>Clear date</Text></TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 
@@ -387,6 +557,10 @@ export default function ManageAccounts() {
   const [showPassword, setShowPassword] = useState(false);
   const [officeId, setOfficeId] = useState("");
 
+  // permission checklist on the create form
+  const [createPerms, setCreatePerms] = useState<PermItem[]>([]);
+  const [createPermValues, setCreatePermValues] = useState<Record<string, boolean>>({});
+
   // list controls
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -394,6 +568,29 @@ export default function ManageAccounts() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   // only used on small screens, where the form is collapsed behind a button
   const [showForm, setShowForm] = useState(false);
+
+  const [deactivationTarget, setDeactivationTarget] =
+  useState<Account | null>(null);
+
+  const [deactivationReason, setDeactivationReason] =
+    useState("");
+
+  const [deactivationSaving, setDeactivationSaving] =
+    useState(false);
+
+  // permissions modal (edit an existing account)
+  const [permTarget, setPermTarget] = useState<Account | null>(null);
+  const [permLoading, setPermLoading] = useState(false);
+  const [permSaving, setPermSaving] = useState(false);
+  const [permItems, setPermItems] = useState<PermItem[]>([]);
+  const [permTemp, setPermTemp] = useState<TempGrant[]>([]);
+  const [permValues, setPermValues] = useState<Record<string, boolean>>({});
+  const [permMode, setPermMode] = useState<"permanent" | "interim">("permanent");
+  const [permTemporaryOnly, setPermTemporaryOnly] = useState(false);
+  const [permStart, setPermStart] = useState("");
+  const [permEnd, setPermEnd] = useState("");
+  const [permNote, setPermNote] = useState("");
+  const [permMessage, setPermMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
   async function authHeaders() {
     const token = await getToken();
@@ -451,9 +648,10 @@ export default function ManageAccounts() {
         // or when a Chairperson makes Staff/Faculty. Only a Dean making a
         // Chairperson (or the Operational Admin making a Dean) picks an office.
         const ownOfficeOnly = myRole === 4 || (myRole === 3 && newRole === "5");
-        if (ownOfficeOnly && myOfficeId != null) {
-          const own = list.filter((o) => o.office_id === myOfficeId);
-          if (own.length > 0) list = own;
+        if (ownOfficeOnly && myOfficeId) {
+          list = list.filter(
+            (office) => office.office_id === myOfficeId
+          );
         }
 
         setOffices(list);
@@ -463,6 +661,38 @@ export default function ManageAccounts() {
       }
     })();
   }, [newRole, myRole, myOfficeId]);
+
+  // Default permission checklist for the account type + office being created
+  async function loadDefaultPerms(role: string, office: string) {
+    if (!role || !office) {
+      setCreatePerms([]);
+      setCreatePermValues({});
+      return;
+    }
+    try {
+      const headers = await authHeaders();
+      const qs = `role_id=${role}${office ? `&office_id=${office}` : ""}`;
+      const res = await fetch(`${API_BASE_URL}/permissions/defaults/?${qs}`, { headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load permissions.");
+      const items: PermItem[] = Array.isArray(data) ? data : [];
+      setCreatePerms(items);
+      setCreatePermValues(Object.fromEntries(items.map((i) => [i.key, i.enabled])));
+    } catch {
+      // checklist is optional; role defaults still apply if this fails
+      setCreatePerms([]);
+      setCreatePermValues({});
+    }
+  }
+
+  useEffect(() => {
+    if (!newRole || !officeId) {
+      setCreatePerms([]);
+      return;
+    }
+
+    loadDefaultPerms(newRole, officeId);
+  }, [newRole, officeId]);
 
   async function handleCreate() {
     setMessage(null);
@@ -484,6 +714,11 @@ export default function ManageAccounts() {
       setSaving(true);
       const headers = await authHeaders();
 
+      // only send the permissions this creator is actually allowed to change
+      const permissions = Object.fromEntries(
+        createPerms.filter((p) => p.can_toggle).map((p) => [p.key, !!createPermValues[p.key]])
+      );
+
       const res = await fetch(ENDPOINTS.createAccount, {
         method: "POST",
         headers,
@@ -494,6 +729,7 @@ export default function ManageAccounts() {
           email: email.trim(),
           password,
           office_id: Number(officeId),
+          permissions,
         }),
       });
       const data = await res.json();
@@ -508,6 +744,7 @@ export default function ManageAccounts() {
       setEmail("");
       setPassword("");
       setShowPassword(false);
+      await loadDefaultPerms(newRole, officeId); // reset checklist to defaults
       await loadAccounts(headers);
       if (!isLarge) setShowForm(false);
     } catch (e: any) {
@@ -518,19 +755,256 @@ export default function ManageAccounts() {
   }
 
   async function toggleActive(a: Account) {
+
     setMessage(null);
+
+    // Deactivation requires a reason.
+    if (a.is_active) {
+      setDeactivationTarget(a);
+      setDeactivationReason("");
+      return;
+    }
+
+    // Reactivation
     try {
+
       const headers = await authHeaders();
-      const res = await fetch(`${API_BASE_URL}/accounts/${a.user_id}/active/`, {
+
+      const res = await fetch(
+        `${API_BASE_URL}/accounts/${a.user_id}/active/`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            active: true
+          }),
+        }
+      );
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        return setMessage({
+          type: "error",
+          text: data.error || "Failed to reactivate account."
+        });
+      }
+
+      await loadAccounts(headers);
+
+      setMessage({
+        type: "success",
+        text: "Account reactivated successfully."
+      });
+
+    } catch (e: any) {
+
+      setMessage({
+        type: "error",
+        text: e.message || "Failed."
+      });
+
+    }
+  }
+
+  async function submitDeactivation() {
+
+    if (!deactivationTarget) return;
+
+    const reason = deactivationReason.trim();
+
+    if (!reason) {
+      return setMessage({
+        type: "error",
+        text: "Please provide a reason for deactivation."
+      });
+    }
+
+    try {
+
+      setDeactivationSaving(true);
+
+      const headers = await authHeaders();
+
+      const target = deactivationTarget;
+
+      let endpoint = "";
+      let payload: any = {};
+
+      // Account creators directly deactivate only accounts returned with can_manage=true.
+      endpoint = `${API_BASE_URL}/accounts/${target.user_id}/active/`;
+      payload = { active: false, reason };
+
+      const res = await fetch(endpoint, {
         method: "POST",
         headers,
-        body: JSON.stringify({ active: !a.is_active }),
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+
+        setMessage({
+          type: "error",
+          text: data.error || "Deactivation failed."
+        });
+
+        return;
+      }
+
+      setDeactivationTarget(null);
+      setDeactivationReason("");
+
+      await loadAccounts(headers);
+
+      setMessage({
+        type: "success",
+        text: "Account deactivated successfully."
+      });
+
+    } catch (e: any) {
+
+      setMessage({
+        type: "error",
+        text: e.message || "Deactivation failed."
+      });
+
+    } finally {
+
+      setDeactivationSaving(false);
+
+    }
+  }
+
+  // ── permissions modal ────────────────────────────────────────
+  function applyChecklist(items: PermItem[]) {
+    setPermItems(items);
+    setPermValues(Object.fromEntries(items.map((i) => [i.key, i.enabled])));
+  }
+
+  async function openPermissions(a: Account) {
+    setPermTarget(a);
+    setPermMessage(null);
+    setPermMode("permanent");
+    setPermStart(formatLocalDate(new Date()));
+    setPermEnd("");
+    setPermNote("");
+    setPermItems([]);
+    setPermTemp([]);
+    setPermLoading(true);
+    try {
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE_URL}/accounts/${a.user_id}/permissions/`, { headers });
+      const data = await res.json();
+      const temporaryOnly = Boolean(data.temporary_only);
+
+      setPermTemporaryOnly(temporaryOnly);
+      setPermMode(temporaryOnly ? "interim" : "permanent");
+
+      if (!res.ok) throw new Error(data.error || "Failed to load permissions.");
+      applyChecklist(data.checklist ?? []);
+      setPermTemp(data.temporary ?? []);
+    } catch (e: any) {
+      setPermMessage({ type: "error", text: e.message || "Failed to load permissions." });
+    } finally {
+      setPermLoading(false);
+    }
+  }
+
+  function closePermissions() {
+    setPermTarget(null);
+    setPermMessage(null);
+  }
+
+  function switchPermMode(mode: "permanent" | "interim") {
+    if (permTemporaryOnly && mode === "permanent") {
+      return;
+    }
+
+    setPermMode(mode);
+    setPermMessage(null);
+    // interim only adds permissions, so start from what the account already has
+    setPermValues(Object.fromEntries(permItems.map((i) => [i.key, i.enabled])));
+  }
+
+  async function savePermissions() {
+    if (permTemporaryOnly && permMode !== "interim") {
+      Alert.alert(
+        "Temporary permission required",
+        "Deans can only grant additional permissions to Faculty accounts temporarily."
+      );
+      return;
+    }
+    
+    if (!permTarget) return;
+    setPermMessage(null);
+
+    let body: any;
+
+    if (permMode === "interim") {
+      const granted = permItems.filter(
+        (i) => i.can_toggle && !i.enabled && permValues[i.key]
+      );
+      if (granted.length === 0) {
+        return setPermMessage({
+          type: "error",
+          text: "Tick at least one permission to grant temporarily.",
+        });
+      }
+      if (!DATE_RE.test(permStart) || !DATE_RE.test(permEnd)) {
+        return setPermMessage({ type: "error", text: "Use dates in YYYY-MM-DD format." });
+      }
+      if (permEnd < permStart) {
+        return setPermMessage({ type: "error", text: "End date must be after the start date." });
+      }
+      if (permTemporaryOnly && permMode !== "interim") {
+        Alert.alert(
+          "Temporary permission required",
+          "Deans can only grant additional permissions to Faculty accounts temporarily."
+        );
+        return;
+      }
+      body = {
+        permissions: Object.fromEntries(granted.map((i) => [i.key, true])),
+        starts_at: `${permStart}T00:00:00`,
+        ends_at: `${permEnd}T23:59:59`,
+        note: permNote.trim(),
+      };
+    } else {
+      body = {
+        permissions: Object.fromEntries(
+          permItems.filter((i) => i.can_toggle).map((i) => [i.key, !!permValues[i.key]])
+        ),
+      };
+    }
+
+    try {
+      setPermSaving(true);
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE_URL}/accounts/${permTarget.user_id}/permissions/`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) return setMessage({ type: "error", text: data.error || "Failed." });
-      await loadAccounts(headers);
+      if (!res.ok) throw new Error(data.error || "Failed to update permissions.");
+
+      // reload so the interim list and ticks reflect the server
+      const again = await fetch(`${API_BASE_URL}/accounts/${permTarget.user_id}/permissions/`, { headers });
+      const fresh = await again.json();
+      if (again.ok) {
+        applyChecklist(fresh.checklist ?? []);
+        setPermTemp(fresh.temporary ?? []);
+      }
+      setPermMessage({
+        type: "success",
+        text: permMode === "interim" ? "Temporary permissions granted." : "Permissions updated.",
+      });
     } catch (e: any) {
-      setMessage({ type: "error", text: e.message || "Failed." });
+      setPermMessage({ type: "error", text: e.message || "Failed to update permissions." });
+    } finally {
+      setPermSaving(false);
     }
   }
 
@@ -756,6 +1230,22 @@ export default function ManageAccounts() {
         />
       )}
 
+      {/* Permissions: defaults pre-ticked; only shown if the creator can change anything */}
+      {createPerms.length > 0 && (
+        <Field label="Permissions" color={colors.text}>
+          <Text style={{ color: colors.icon, fontSize: 12, marginBottom: 4 }}>
+            Pre-ticked items are the defaults for this account type. You can only grant permissions
+            you hold yourself.
+          </Text>
+          <PermissionChecklist
+            items={createPerms}
+            values={createPermValues}
+            onToggle={(key) => setCreatePermValues((v) => ({ ...v, [key]: !v[key] }))}
+            colors={colors}
+          />
+        </Field>
+      )}
+
       <TouchableOpacity
         style={[styles.button, saving && { opacity: 0.7 }]}
         disabled={saving}
@@ -784,6 +1274,8 @@ export default function ManageAccounts() {
           isDark={isDark}
           colors={colors}
           onToggle={toggleActive}
+          canGrant={canGrantTo(a)}
+          onPermissions={openPermissions}
         />
       ))}
 
@@ -932,6 +1424,39 @@ export default function ManageAccounts() {
     );
   }
 
+  const permBox = permMessage && (
+    <View
+      style={[
+        styles.msg,
+        { backgroundColor: permMessage.type === "error" ? "#FDECEA" : "#ECFDF3" },
+      ]}
+    >
+      <MaterialIcons
+        name={permMessage.type === "error" ? "error-outline" : "check-circle"}
+        size={16}
+        color={permMessage.type === "error" ? "#991B1B" : "#065F46"}
+      />
+      <Text
+        style={{
+          color: permMessage.type === "error" ? "#991B1B" : "#065F46",
+          fontSize: 13,
+          fontWeight: "500",
+          flex: 1,
+        }}
+      >
+        {permMessage.text}
+      </Text>
+    </View>
+  );
+
+  // interim mode only adds: anything the account already has is locked
+  const lockedInInterim =
+    permMode === "interim"
+      ? new Set(permItems.filter((i) => i.enabled).map((i) => i.key))
+      : undefined;
+
+  const labelFor = (key: string) => permItems.find((i) => i.key === key)?.label ?? key;
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <Header title="Manage Accounts" adminMode="true" />
@@ -953,6 +1478,243 @@ export default function ManageAccounts() {
           </View>
         </ScrollView>
       )}
+
+      <Modal
+        visible={!!deactivationTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeactivationTarget(null)}
+      >
+        <View style={styles.pickerBackdrop}>
+
+          <View
+            style={[
+              styles.pickerCard,
+              {
+                backgroundColor: surface,
+                borderColor: colors.border,
+                padding: 18,
+              }
+            ]}
+          >
+
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: 17,
+                fontWeight: "700",
+                marginBottom: 8,
+              }}
+            >
+              Deactivate Account
+            </Text>
+
+            <Text
+              style={{
+                color: colors.icon,
+                fontSize: 13,
+                marginBottom: 14,
+              }}
+            >
+              Account: {cleanName(deactivationTarget?.student_name ?? "") || "Name not set"}
+            </Text>
+
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: 13,
+                fontWeight: "600",
+                marginBottom: 6,
+              }}
+            >
+              Reason for deactivation
+            </Text>
+
+            <TextInput
+              value={deactivationReason}
+              onChangeText={setDeactivationReason}
+              placeholder="Enter the reason..."
+              placeholderTextColor={colors.icon}
+              multiline
+              textAlignVertical="top"
+              style={{
+                minHeight: 100,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 10,
+                padding: 12,
+                color: colors.text,
+                backgroundColor: inputBg,
+                marginBottom: 14,
+              }}
+            />
+
+            <TouchableOpacity
+              onPress={submitDeactivation}
+              disabled={deactivationSaving}
+              style={[
+                styles.button,
+                deactivationSaving && { opacity: 0.6 }
+              ]}
+            >
+              {deactivationSaving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  Confirm Deactivation
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setDeactivationTarget(null)}
+              disabled={deactivationSaving}
+              style={{
+                alignItems: "center",
+                paddingVertical: 12,
+              }} 
+            >
+              <Text style={{ color: colors.icon, fontWeight: "600" }}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+
+          </View>
+
+        </View>
+      </Modal>
+
+      {/* Permissions modal: permanent changes or temporary (interim) grants */}
+      <Modal
+        visible={!!permTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={closePermissions}
+      >
+        <View style={styles.pickerBackdrop}>
+          <View
+            style={[
+              styles.pickerCard,
+              { backgroundColor: surface, borderColor: colors.border, padding: 18, maxWidth: 460, maxHeight: "90%" },
+            ]}
+          >
+            <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700", marginBottom: 4 }}>
+              Permissions
+            </Text>
+            <Text style={{ color: colors.icon, fontSize: 13, marginBottom: 12 }}>
+              {cleanName(permTarget?.student_name ?? "") || "Name not set"}
+              {permTarget ? ` · ${LABELS[permTarget.role_id] ?? ""}` : ""}
+            </Text>
+
+            {permLoading ? (
+              <ActivityIndicator color={GOLD} style={{ marginVertical: 24 }} />
+            ) : (
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
+                <Chips
+                  small
+                  options={
+                    permTemporaryOnly
+                      ? [
+                          {
+                            label: "Temporary (interim)",
+                            value: "interim",
+                          },
+                        ]
+                      : [
+                          {
+                            label: "Permanent change",
+                            value: "permanent",
+                          },
+                          {
+                            label: "Temporary (interim)",
+                            value: "interim",
+                          },
+                        ]
+                  }
+                  value={permMode}
+                  onSelect={(v) =>
+                    switchPermMode(v as "permanent" | "interim")
+                  }
+                  textColor={colors.text}
+                  borderColor={colors.border}
+                />
+
+                <Text style={{ color: colors.icon, fontSize: 12, marginTop: 10, marginBottom: 6 }}>
+                  {permMode === "interim"
+                    ? "Tick additional permissions to grant temporarily. Existing permissions remain unchanged, and temporary grants expire automatically."
+                    : "Default permissions are fixed and cannot be removed. You can add or remove only additional permissions that you are authorized to grant."}
+                </Text>
+
+                <PermissionChecklist
+                  items={permItems}
+                  values={permValues}
+                  onToggle={(key) => setPermValues((v) => ({ ...v, [key]: !v[key] }))}
+                  lockedKeys={lockedInInterim}
+                  colors={colors}
+                />
+
+                {permMode === "interim" && (
+                  <View style={{ marginTop: 12 }}>
+                    <View style={styles.row}>
+                      <View style={styles.half}>
+                        <CalendarDateField label="Start date" value={permStart} onChange={setPermStart} colors={colors} surface={surface} inputBg={inputBg} />
+                      </View>
+                      <View style={styles.half}>
+                        <CalendarDateField label="End date" value={permEnd} onChange={setPermEnd} colors={colors} surface={surface} inputBg={inputBg} />
+                      </View>
+                    </View>
+                    <Field label="Reason (optional)" color={colors.text}>
+                      <TextInput
+                        style={inputStyle}
+                        value={permNote}
+                        onChangeText={setPermNote}
+                        placeholder="e.g. Interim while Chairperson is on leave"
+                        placeholderTextColor={colors.icon}
+                      />
+                    </Field>
+                  </View>
+                )}
+
+                {permTemp.length > 0 && (
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={[styles.label, { color: colors.text }]}>Active temporary grants</Text>
+                    {permTemp.map((t, i) => (
+                      <Text key={`${t.permission}-${i}`} style={{ color: colors.icon, fontSize: 12, marginBottom: 2 }}>
+                        • {labelFor(t.permission)} until {String(t.ends_at).slice(0, 10)}
+                        {t.note ? ` (${t.note})` : ""}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+
+                {permBox}
+              </ScrollView>
+            )}
+
+            <TouchableOpacity
+              onPress={savePermissions}
+              disabled={permSaving || permLoading}
+              style={[styles.button, { marginTop: 14 }, (permSaving || permLoading) && { opacity: 0.6 }]}
+            >
+              {permSaving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {permMode === "interim" ? "Grant temporarily" : "Save permissions"}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={closePermissions}
+              disabled={permSaving}
+              style={{ alignItems: "center", paddingVertical: 12 }}
+            >
+              <Text style={{ color: colors.icon, fontWeight: "600" }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1003,6 +1765,13 @@ const styles = StyleSheet.create({
   field: { marginBottom: 10 },
   label: { fontSize: 13, fontWeight: "600", marginBottom: 5 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 14 },
+
+  permRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 6,
+  },
 
   passwordWrap: { position: "relative", justifyContent: "center" },
   eyeBtn: {
@@ -1083,7 +1852,7 @@ const styles = StyleSheet.create({
   colRole: { flex: 1.1, alignItems: "flex-start" },
   colOffice: { flex: 1.8, fontSize: 13 },
   colAction: {
-    width: 190,
+    width: 300,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",

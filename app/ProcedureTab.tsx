@@ -430,18 +430,20 @@ export default function ProcessScreen() {
         )}
       </ScrollView>
 
-      {profileLoaded && !isAdmin && (
-        <FloatingButtons
-          activeTab={activeTab}
-          isStudent={roleId === 1}
-          onTrackPress={() =>
-            router.push({
-              pathname: "/TrackingPage",
-              params: { id: procedureId },
-            })
-          }
-        />
-      )}
+      {profileLoaded && Number(roleId) === 1 && (
+      <FloatingButtons
+        activeTab={activeTab}
+        roleId={roleId}
+        officeId={userProfile?.office_id}
+        isStudent
+        onTrackPress={() =>
+          router.push({
+            pathname: "/TrackingPage",
+            params: { id: procedureId },
+          })
+        }
+      />
+    )}
 
       <DeleteModal
         visible={showDeleteModal}

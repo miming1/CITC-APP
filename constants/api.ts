@@ -35,4 +35,5 @@ export const ENDPOINTS = {
   accounts:      `${API_BASE_URL}/accounts/`,
   createAccount: `${API_BASE_URL}/accounts/create/`,
   requestDeactivation: `${API_BASE_URL}/request-deactivation/`,
+
 };
