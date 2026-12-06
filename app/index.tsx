@@ -143,10 +143,15 @@ export default function LoginScreen() {
 
       const result = await loginUser(idNumber, password);
       const roleId = Number((result as any).role_id);
+      const rawOfficeId = (result as any).office_id;
+      const officeId =
+        rawOfficeId === null || rawOfficeId === undefined
+          ? null
+          : Number(rawOfficeId);
 
       if (result.success) {
         // Store the logged-in user once — every screen reads from context now.
-        setUser({ idNumber, roleId });
+        setUser({ idNumber, roleId, officeId });
 
         setMessage({ type: "success", text: "Login successful!" });
         setTimeout(() => {

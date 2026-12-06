@@ -1,3 +1,4 @@
+// constants/api.ts
 export const API_BASE_URL = 'http://localhost:8000/api';
 
 export const ENDPOINTS = {
@@ -16,12 +17,12 @@ export const ENDPOINTS = {
   updateProfile: `${API_BASE_URL}/auth/update-profile/`,
   verifyPassword: `${API_BASE_URL}/verify-password/`,
   notifications: `${API_BASE_URL}/notifications/`,
-  markNotificationsRead:`${API_BASE_URL}/notifications/read/`,
+  markNotificationsRead: `${API_BASE_URL}/notifications/read/`,
   adminTransHistory: `${API_BASE_URL}/admin/transaction-history/`,
-  userSubmissionHistory:   `${API_BASE_URL}/submission-history/`,
+  userSubmissionHistory: `${API_BASE_URL}/submission-history/`,
   adminTransactionHistory: `${API_BASE_URL}/admin/transaction-history/`,
   officeProcedures: `${API_BASE_URL}/offices/procedures/`,
-  
+
   // ── OTP SECURE ENDPOINTS ───────────────────
   sendSignupOtp:   `${API_BASE_URL}/auth/send-signup-otp/`,
   verifySignupOtp: `${API_BASE_URL}/auth/verify-signup-otp/`,
@@ -29,9 +30,9 @@ export const ENDPOINTS = {
   verifyResetOtp:  `${API_BASE_URL}/auth/verify-otp/`,
   resetPassword:   `${API_BASE_URL}/auth/reset-password/`,
 
-    // ── ACCOUNT MANAGEMENT ─────────────────────
+  // ── ACCOUNT MANAGEMENT ─────────────────────
   offices:       `${API_BASE_URL}/offices/`,
   accounts:      `${API_BASE_URL}/accounts/`,
   createAccount: `${API_BASE_URL}/accounts/create/`,
-  requestDeactivation: `${BASE_URL}/request-deactivation/`,
+  requestDeactivation: `${API_BASE_URL}/request-deactivation/`,
 };
