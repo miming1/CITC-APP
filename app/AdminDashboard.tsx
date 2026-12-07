@@ -409,7 +409,7 @@ export default function AdminDashboard() {
       border={colors.border}
       text={colors.text}
       sub={colors.icon}
-      onPress={() => router.push("/manage-accounts")}
+      onPress={() => router.push("/ManageAccounts")}
     />
   );
 
@@ -530,8 +530,9 @@ export default function AdminDashboard() {
                   canManageAccounts(role)
                     ? {
                         label: "Manage Accounts",
+                        
                         icon: "manage-accounts",
-                        onPress: () => router.push("/manage-accounts"),
+                        onPress: () => router.push("/ManageAccounts"),
                       }
                     : undefined
                 }

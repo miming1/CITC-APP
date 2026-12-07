@@ -1,66 +1,60 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    useColorScheme,
-    useWindowDimensions,
-    View,
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useColorScheme,
+  useWindowDimensions,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import Header from "../components/Universal Components/Header";
-import { API_BASE_URL, ENDPOINTS } from "../constants/api";
+import { ENDPOINTS } from "../constants/api";
 import { Colors } from "../constants/theme";
 import { getToken } from "../lib/auth";
 
-const GOLD = "#EBA937";
 const PAGE_SIZE = 25;
 const OPERATIONAL = 2;
 
-type LogEntry = {
-  req_doc_id: number;
-  document_name: string | null;
-  reference_code: string | null;
-  tracking_number: number | null;
-  status: string;
-  updated_at: string;
-  remarks: string | null;
-  office_name: string | null;
-  updated_by_name: string | null;
-  assignee_name: string | null;
-  student_name: string | null;
-  student_id_number: number | null;
-  program: string | null;
-  year_level: number | null;
-  email: string | null;
-  created_at: string | null;
+type LogTab = "admin" | "overall";
+type DateFilter = "all" | "week" | "month" | "year" | "custom";
+
+type AuditEntry = {
+  audit_id: number;
+  actor_name: string;
+  actor_role: string;
+  actor_office: string;
+  category: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  object_label: string;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
 };
 
-type StatusFilter = "all" | "approved" | "rejected";
-
-const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
-  approved: { bg: "#DCFCE7", fg: "#166534" },
-  rejected: { bg: "#FEE2E2", fg: "#991B1B" },
+type AuditResponse = {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: AuditEntry[];
 };
 
-// Backend default names for profiles that haven't been filled in
-function clean(raw: string | null | undefined) {
-  return (raw ?? "")
-    .replace(/\(no (first|last) name yet\)/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function fmtDate(iso: string | null) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "—";
-  return d.toLocaleString(undefined, {
+function formatDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -69,126 +63,37 @@ function fmtDate(iso: string | null) {
   });
 }
 
-function Chips({
-  options,
-  value,
-  onSelect,
-  textColor,
-  borderColor,
-}: {
-  options: { label: string; value: string }[];
-  value: string;
-  onSelect: (v: string) => void;
-  textColor: string;
-  borderColor: string;
-}) {
-  return (
-    <View style={styles.chipRow}>
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <TouchableOpacity
-            key={o.value}
-            onPress={() => onSelect(o.value)}
-            style={[
-              styles.chip,
-              { borderColor },
-              active && { backgroundColor: GOLD, borderColor: GOLD },
-            ]}
-          >
-            <Text style={{ color: active ? "#fff" : textColor, fontSize: 12, fontWeight: "600" }}>
-              {o.label}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
+function titleCase(value?: string | null) {
+  if (!value) return "—";
+  return value.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function Detail({ label, value, colors }: { label: string; value: string; colors: typeof Colors.light }) {
-  return (
-    <View style={styles.detail}>
-      <Text style={{ color: colors.icon, fontSize: 11, fontWeight: "600" }}>{label}</Text>
-      <Text style={{ color: colors.text, fontSize: 13 }}>{value}</Text>
-    </View>
-  );
+function jsonText(value: unknown) {
+  if (value == null) return "—";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
 }
 
-function LogRow({
-  e,
-  open,
-  onPress,
-  showOffice,
-  wide,
-  colors,
-}: {
-  e: LogEntry;
-  open: boolean;
-  onPress: () => void;
-  showOffice: boolean;
-  wide: boolean;
-  colors: typeof Colors.light;
-}) {
-  const st = STATUS_STYLE[(e.status || "").toLowerCase()] ?? { bg: "#E5E7EB", fg: "#4B5563" };
-  const student = clean(e.student_name) || "Unknown student";
-
-  const pill = (
-    <View style={[styles.pill, { backgroundColor: st.bg }]}>
-      <Text style={{ color: st.fg, fontSize: 10, fontWeight: "700" }}>
-        {(e.status || "").toUpperCase()}
-      </Text>
-    </View>
-  );
-
-  return (
-    <View style={[styles.row, { borderColor: colors.border }]}>
-      <TouchableOpacity activeOpacity={0.7} onPress={onPress} style={styles.rowHead}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "700" }} numberOfLines={1}>
-            {e.document_name ?? "Document"}
-          </Text>
-          <Text style={{ color: colors.icon, fontSize: 12 }} numberOfLines={1}>
-            {e.reference_code ?? "—"} · {student}
-          </Text>
-          {(!wide || showOffice) && (
-            <Text style={{ color: colors.icon, fontSize: 12 }} numberOfLines={1}>
-              {showOffice && e.office_name ? `${e.office_name} · ` : ""}
-              {fmtDate(e.updated_at)}
-            </Text>
-          )}
-        </View>
-        {wide && (
-          <Text style={{ color: colors.icon, fontSize: 12, width: 150 }} numberOfLines={1}>
-            {fmtDate(e.updated_at)}
-          </Text>
-        )}
-        {pill}
-        <MaterialIcons
-          name={open ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-          size={20}
-          color={colors.icon}
-        />
-      </TouchableOpacity>
-
-      {open && (
-        <View style={[styles.details, { borderTopColor: colors.border }]}>
-          <Detail label="Student" value={`${student}${e.student_id_number ? ` (${e.student_id_number})` : ""}`} colors={colors} />
-          <Detail
-            label="Program"
-            value={[e.program, e.year_level ? `Year ${e.year_level}` : null].filter(Boolean).join(" · ") || "—"}
-            colors={colors}
-          />
-          <Detail label="Email" value={e.email || "—"} colors={colors} />
-          <Detail label="Submitted" value={fmtDate(e.created_at)} colors={colors} />
-          <Detail label="Assigned to" value={clean(e.assignee_name) || "—"} colors={colors} />
-          <Detail label="Handled by" value={clean(e.updated_by_name) || "—"} colors={colors} />
-          {e.office_name ? <Detail label="Office" value={e.office_name} colors={colors} /> : null}
-          <Detail label="Remarks" value={e.remarks || "—"} colors={colors} />
-        </View>
-      )}
-    </View>
-  );
+function dateRange(filter: DateFilter, customDate: string) {
+  if (filter === "all") return {};
+  const now = new Date();
+  const dateString = (d: Date) => {
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  };
+  if (filter === "custom") {
+    return customDate ? { date_from: customDate, date_to: customDate } : {};
+  }
+  const start = new Date(now);
+  if (filter === "week") start.setDate(now.getDate() - 7);
+  if (filter === "month") start.setMonth(now.getMonth(), 1);
+  if (filter === "year") start.setMonth(0, 1);
+  start.setHours(0, 0, 0, 0);
+  return { date_from: dateString(start), date_to: dateString(now) };
 }
 
 export default function TransactionLogs() {
@@ -198,120 +103,184 @@ export default function TransactionLogs() {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
 
+  const [tab, setTab] = useState<LogTab>("admin");
+  const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [myRole, setMyRole] = useState<number | null>(null);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
 
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [office, setOffice] = useState("all");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [office, setOffice] = useState("");
+  const [administrator, setAdministrator] = useState("");
+  const [category, setCategory] = useState("all");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [customDate, setCustomDate] = useState("");
+  const [dateModal, setDateModal] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+
+  const range = useMemo(() => dateRange(dateFilter, customDate), [dateFilter, customDate]);
+  const surface = isDark ? "#1F2937" : "#FFFFFF";
+  const inputBg = isDark ? "rgba(255,255,255,0.05)" : "#F8FAFC";
+  const accent = colors.tint;
+  const isOperational = myRole === OPERATIONAL;
 
   async function authHeaders() {
     const token = await getToken();
     if (!token) throw new Error("Please log in again.");
-    return { Authorization: `Token ${token}`, "Content-Type": "application/json" };
+    return { Authorization: `Token ${token}` };
   }
 
-  async function load() {
+  async function load(showRefresh = false) {
+    if (showRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+
     try {
-      setError(null);
       const headers = await authHeaders();
+      const meResponse = await fetch(ENDPOINTS.me, { headers });
+      const me = await meResponse.json();
+      if (!meResponse.ok) throw new Error(me.error || "Unable to verify your account.");
+      setMyRole(Number(me.role_id));
 
-      const meRes = await fetch(ENDPOINTS.me, { headers });
-      const me = await meRes.json();
-      if (!meRes.ok) throw new Error(me.error || "Failed to load profile.");
-      setMyRole(me.role_id);
+      if (Number(me.role_id) !== OPERATIONAL) {
+        setLogs([]);
+        throw new Error("Only the Operational Admin can access Transaction Logs.");
+      }
 
-      // The backend scopes this by role: Operational Admin gets every office,
-      // everyone else gets only their own office's logs.
-      const res = await fetch(`${API_BASE_URL}/admin/transaction-history/`, { headers });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load logs.");
-      setLogs(Array.isArray(data) ? data : []);
-    } catch (e: any) {
-      setError(e.message || "Something went wrong.");
+      const params = new URLSearchParams({
+        tab,
+        page: String(page),
+        page_size: String(PAGE_SIZE),
+      });
+      if (search.trim()) params.set("search", search.trim());
+      if (office.trim()) params.set("office", office.trim());
+      if (administrator.trim()) params.set("administrator", administrator.trim());
+      if (category !== "all") params.set("category", category);
+      if (range.date_from) params.set("date_from", range.date_from);
+      if (range.date_to) params.set("date_to", range.date_to);
+
+      const response = await fetch(`${ENDPOINTS.operationalTransactionLogs}?${params.toString()}`, { headers });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || `Unable to load logs (${response.status}).`);
+
+      const payload = body as AuditResponse;
+      setLogs(Array.isArray(payload.results) ? payload.results : []);
+      setTotalCount(Number(payload.count || 0));
+      setTotalPages(Math.max(Number(payload.total_pages || 1), 1));
+    } catch (err: any) {
+      setError(err?.message || "Something went wrong.");
+      setLogs([]);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
   useEffect(() => {
     load();
-  }, []);
+    // Server-side filtering and pagination are intentionally re-run when filters change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, page, search, office, administrator, category, range.date_from, range.date_to]);
 
-  const surface = isDark ? "#1F2937" : "#FFFFFF";
-  const inputBg = isDark ? "rgba(255,255,255,0.05)" : "#F8FAFC";
-  const isOverall = myRole === OPERATIONAL;
+  const changeTab = (value: LogTab) => {
+    setTab(value);
+    setPage(1);
+    setExpandedId(null);
+  };
 
-  if (loading) {
+  const chooseDate = (value: DateFilter) => {
+    setDateFilter(value);
+    setPage(1);
+    if (value === "custom") setDateModal(true);
+  };
+
+  const applyDate = () => {
+    const [year, month, day] = customDate.split("-").map(Number);
+    const candidate = new Date(year, month - 1, day);
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(customDate)
+      && Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day)
+      && candidate.getFullYear() === year
+      && candidate.getMonth() === month - 1
+      && candidate.getDate() === day;
+    if (!valid) {
+      setError("Enter a valid date in YYYY-MM-DD format.");
+      return;
+    }
+    setError(null);
+    setDateFilter("custom");
+    setPage(1);
+    setDateModal(false);
+  };
+
+  if (loading && myRole === null) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <Header title="Logs" adminMode="true" />
-        <ActivityIndicator size="large" color={Colors.light.tint} style={{ marginTop: 80 }} />
+        <Header title="Transaction Logs" adminMode="true" />
+        <ActivityIndicator size="large" color={accent} style={{ marginTop: 70 }} />
       </SafeAreaView>
     );
   }
 
-  const offices = Array.from(
-    new Set(logs.map((l) => l.office_name).filter((o): o is string => !!o))
-  ).sort();
-
-  const q = search.trim().toLowerCase();
-  const filtered = logs.filter((l) => {
-    if (status !== "all" && (l.status || "").toLowerCase() !== status) return false;
-    if (isOverall && office !== "all" && l.office_name !== office) return false;
-    if (!q) return true;
+  if (myRole !== null && !isOperational) {
     return (
-      (l.document_name ?? "").toLowerCase().includes(q) ||
-      (l.reference_code ?? "").toLowerCase().includes(q) ||
-      clean(l.student_name).toLowerCase().includes(q) ||
-      String(l.student_id_number ?? "").includes(q)
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <Header title="Transaction Logs" adminMode="true" />
+        <View style={styles.center}>
+          <MaterialIcons name="lock-outline" size={34} color={colors.icon} />
+          <Text style={{ color: colors.text, textAlign: "center" }}>
+            Only the Operational Admin can access Transaction Logs.
+          </Text>
+        </View>
+      </SafeAreaView>
     );
-  });
-  const shown = filtered.slice(0, visibleCount);
+  }
 
-  const statusOptions = [
-    { label: `All ${logs.length}`, value: "all" },
-    {
-      label: `Approved ${logs.filter((l) => (l.status || "").toLowerCase() === "approved").length}`,
-      value: "approved",
-    },
-    {
-      label: `Rejected ${logs.filter((l) => (l.status || "").toLowerCase() === "rejected").length}`,
-      value: "rejected",
-    },
+  const tabs: { label: string; value: LogTab }[] = [
+    { label: "Admin Transactions", value: "admin" },
+    { label: "Overall Transactions", value: "overall" },
   ];
-  const officeOptions = [
-    { label: "All offices", value: "all" },
-    ...offices.map((o) => ({ label: o, value: o })),
-  ];
+
+  const surfaceInputStyle = [styles.input, { color: colors.text, backgroundColor: inputBg, borderColor: colors.border }];
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <Header title="Logs" adminMode="true" />
+      <Header title="Transaction Logs" adminMode="true" />
 
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: surface, borderColor: colors.border },
-          ]}
-        >
+      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <View style={styles.tabRow}>
+          {tabs.map((item) => {
+            const active = tab === item.value;
+            return (
+              <TouchableOpacity
+                key={item.value}
+                onPress={() => changeTab(item.value)}
+                style={[styles.tab, { borderColor: colors.border, backgroundColor: active ? accent : surface }]}
+              >
+                <Text style={{ color: active ? "#FFFFFF" : colors.text, fontWeight: "700", fontSize: 12 }}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={[styles.card, { backgroundColor: surface, borderColor: colors.border }]}>
           <View style={styles.cardHeader}>
             <View style={[styles.headerIcon, { backgroundColor: isDark ? "#172554" : "#DBEAFE" }]}>
-              <MaterialIcons name="history" size={22} color={colors.tint} />
+              <MaterialIcons name="history" size={22} color={accent} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: colors.text }]}>Transaction Logs</Text>
               <Text style={{ color: colors.icon, fontSize: 12 }}>
-                {isOverall ? "All offices (view only)" : "Your office"}
+                {tab === "overall" ? "All administrative activity" : "Account and content management"}
               </Text>
             </View>
-            <TouchableOpacity onPress={() => { setLoading(true); load(); }} hitSlop={8}>
-              <MaterialIcons name="refresh" size={22} color={colors.icon} />
+            <TouchableOpacity onPress={() => load(true)} hitSlop={8} style={{ padding: 5 }}>
+              <MaterialIcons name="refresh" size={22} color={accent} />
             </TouchableOpacity>
           </View>
 
@@ -320,140 +289,247 @@ export default function TransactionLogs() {
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
               value={search}
-              onChangeText={(t) => {
-                setSearch(t);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              placeholder="Search document, reference code or student"
+              onChangeText={(value) => { setSearch(value); setPage(1); }}
+              placeholder="Search administrator, action, record, or details"
               placeholderTextColor={colors.icon}
-              autoCorrect={false}
+              autoCapitalize="none"
             />
-            {search.length > 0 && (
-              <TouchableOpacity onPress={() => setSearch("")} hitSlop={8}>
+            {!!search && (
+              <TouchableOpacity onPress={() => { setSearch(""); setPage(1); }}>
                 <MaterialIcons name="close" size={18} color={colors.icon} />
               </TouchableOpacity>
             )}
           </View>
 
-          <View style={{ gap: 8, marginVertical: 10 }}>
-            <Chips
-              options={statusOptions}
-              value={status}
-              onSelect={(v) => {
-                setStatus(v as StatusFilter);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              textColor={colors.text}
-              borderColor={colors.border}
+          <View style={styles.filterGrid}>
+            <TextInput
+              style={surfaceInputStyle}
+              value={office}
+              onChangeText={(value) => { setOffice(value); setPage(1); }}
+              placeholder="Filter by office"
+              placeholderTextColor={colors.icon}
             />
-            {isOverall && offices.length > 1 && (
-              <Chips
-                options={officeOptions}
-                value={office}
-                onSelect={(v) => {
-                  setOffice(v);
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                textColor={colors.text}
-                borderColor={colors.border}
-              />
-            )}
+            <TextInput
+              style={surfaceInputStyle}
+              value={administrator}
+              onChangeText={(value) => { setAdministrator(value); setPage(1); }}
+              placeholder="Filter by administrator"
+              placeholderTextColor={colors.icon}
+            />
           </View>
 
-          {error && (
-            <View style={[styles.msg, { backgroundColor: "#FDECEA" }]}>
-              <MaterialIcons name="error-outline" size={16} color="#991B1B" />
+          <View style={styles.chipRow}>
+            {(
+              tab === "admin"
+                ? [["all", "All Categories"], ["account", "Accounts"], ["content", "Content"]]
+                : [["all", "All Categories"], ["request", "Requests"], ["account", "Accounts"], ["content", "Content"]]
+            ).map(([value, label]) => {
+              const active = category === value;
+              return (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => { setCategory(value); setPage(1); }}
+                  style={[styles.chip, { borderColor: colors.border, backgroundColor: active ? accent : surface }]}
+                >
+                  <Text style={{ color: active ? "#FFFFFF" : colors.text, fontSize: 11, fontWeight: "600" }}>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.chipRow}>
+            {([
+              ["all", "All Dates"],
+              ["week", "This Week"],
+              ["month", "This Month"],
+              ["year", "This Year"],
+              ["custom", "Custom Date"],
+            ] as [DateFilter, string][]).map(([value, label]) => {
+              const active = dateFilter === value;
+              return (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => chooseDate(value)}
+                  style={[styles.chip, { borderColor: colors.border, backgroundColor: active ? accent : surface }]}
+                >
+                  <Text style={{ color: active ? "#FFFFFF" : colors.text, fontSize: 11, fontWeight: "600" }}>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {error ? (
+            <View style={styles.errorBox}>
+              <MaterialIcons name="error-outline" size={17} color="#991B1B" />
               <Text style={{ color: "#991B1B", fontSize: 13, flex: 1 }}>{error}</Text>
+              <TouchableOpacity onPress={() => load()}>
+                <Text style={{ color: "#991B1B", fontWeight: "700" }}>Retry</Text>
+              </TouchableOpacity>
             </View>
-          )}
+          ) : null}
 
-          {shown.map((e) => (
-            <LogRow
-              key={e.req_doc_id}
-              e={e}
-              open={openId === e.req_doc_id}
-              onPress={() => setOpenId(openId === e.req_doc_id ? null : e.req_doc_id)}
-              showOffice={isOverall}
-              wide={wide}
-              colors={colors}
-            />
-          ))}
+          {loading ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={accent} />
+              <Text style={{ color: colors.icon, fontSize: 12 }}>Loading audit records…</Text>
+            </View>
+          ) : logs.length === 0 ? (
+            <Text style={[styles.empty, { color: colors.icon }]}>No audit records found.</Text>
+          ) : (
+            <>
+              {logs.map((entry) => {
+                const expanded = expandedId === entry.audit_id;
+                return (
+                  <View key={entry.audit_id} style={[styles.row, { borderColor: colors.border }]}>
+                    <TouchableOpacity
+                      onPress={() => setExpandedId(expanded ? null : entry.audit_id)}
+                      style={styles.rowHead}
+                      activeOpacity={0.75}
+                    >
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={{ color: colors.text, fontSize: 14, fontWeight: "700" }} numberOfLines={2}>
+                          {entry.object_label || entry.object_type || "Administrative action"}
+                        </Text>
+                        <Text style={{ color: colors.icon, fontSize: 12 }}>
+                          {titleCase(entry.action)} · {titleCase(entry.category)}
+                        </Text>
+                        <Text style={{ color: colors.icon, fontSize: 11 }}>
+                          {entry.actor_name || "Unknown administrator"} · {formatDate(entry.created_at)}
+                        </Text>
+                        {!wide && (
+                          <Text style={{ color: colors.icon, fontSize: 11 }}>
+                            {entry.actor_role || "—"} · {entry.actor_office || "No office"}
+                          </Text>
+                        )}
+                      </View>
+                      {wide && (
+                        <View style={{ width: 150, gap: 3 }}>
+                          <Text style={{ color: colors.text, fontSize: 12, fontWeight: "600" }}>{entry.actor_name || "—"}</Text>
+                          <Text style={{ color: colors.icon, fontSize: 11 }}>{entry.actor_role || "—"}</Text>
+                          <Text style={{ color: colors.icon, fontSize: 11 }}>{entry.actor_office || "No office"}</Text>
+                        </View>
+                      )}
+                      <MaterialIcons
+                        name={expanded ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                        size={21}
+                        color={colors.icon}
+                      />
+                    </TouchableOpacity>
 
-          {!error && logs.length === 0 && (
-            <Text style={[styles.empty, { color: colors.icon }]}>No logs yet.</Text>
-          )}
+                    {expanded && (
+                      <View style={[styles.details, { borderTopColor: colors.border }]}>
+                        <Detail label="Administrator" value={entry.actor_name || "—"} colors={colors} />
+                        <Detail label="Role" value={entry.actor_role || "—"} colors={colors} />
+                        <Detail label="Office" value={entry.actor_office || "—"} colors={colors} />
+                        <Detail label="Category" value={titleCase(entry.category)} colors={colors} />
+                        <Detail label="Action" value={titleCase(entry.action)} colors={colors} />
+                        <Detail label="Affected record" value={`${entry.object_type} #${entry.object_id || "—"} · ${entry.object_label || "—"}`} colors={colors} />
+                        <Detail label="Date and time" value={formatDate(entry.created_at)} colors={colors} />
+                        <Detail label="Before" value={jsonText(entry.before_data)} colors={colors} />
+                        <Detail label="After" value={jsonText(entry.after_data)} colors={colors} />
+                        <Detail label="Relevant details" value={jsonText(entry.details)} colors={colors} />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
 
-          {logs.length > 0 && filtered.length === 0 && (
-            <Text style={[styles.empty, { color: colors.icon }]}>No logs match your filters.</Text>
-          )}
-
-          {filtered.length > shown.length && (
-            <TouchableOpacity
-              style={[styles.moreBtn, { borderColor: colors.border }]}
-              onPress={() => setVisibleCount((c) => c + PAGE_SIZE)}
-            >
-              <Text style={{ color: colors.text, fontWeight: "600", fontSize: 13 }}>
-                Show more ({filtered.length - shown.length} remaining)
-              </Text>
-            </TouchableOpacity>
+              <View style={styles.pagination}>
+                <Text style={{ color: colors.icon, fontSize: 12 }}>
+                  {totalCount} record(s) · Page {page} of {totalPages}
+                </Text>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <TouchableOpacity
+                    disabled={page <= 1}
+                    onPress={() => setPage((p) => Math.max(1, p - 1))}
+                    style={[styles.pageButton, { borderColor: colors.border, opacity: page <= 1 ? 0.4 : 1 }]}
+                  >
+                    <Text style={{ color: colors.text }}>Previous</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={page >= totalPages}
+                    onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    style={[styles.pageButton, { borderColor: colors.border, opacity: page >= totalPages ? 0.4 : 1 }]}
+                  >
+                    <Text style={{ color: colors.text }}>Next</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </>
           )}
         </View>
       </ScrollView>
+
+      <Modal visible={dateModal} transparent animationType="fade" onRequestClose={() => setDateModal(false)}>
+        <Pressable style={styles.overlay} onPress={() => setDateModal(false)}>
+          <Pressable onPress={(event) => event.stopPropagation()} style={[styles.modal, { backgroundColor: surface }]}>
+            <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700" }}>Choose a date</Text>
+            <TextInput
+              value={customDate}
+              onChangeText={setCustomDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={colors.icon}
+              style={[styles.input, { color: colors.text, borderColor: colors.border }]}
+            />
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 22 }}>
+              <TouchableOpacity onPress={() => setDateModal(false)}>
+                <Text style={{ color: colors.icon }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={applyDate}>
+                <Text style={{ color: accent, fontWeight: "700" }}>Apply</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
+  );
+}
+
+function Detail({
+  label,
+  value,
+  colors,
+}: {
+  label: string;
+  value: string;
+  colors: typeof Colors.light;
+}) {
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={{ color: colors.icon, fontSize: 11, fontWeight: "700" }}>{label}</Text>
+      <Text selectable style={{ color: colors.text, fontSize: 12 }}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  scroll: { padding: 16, paddingBottom: 40 },
-  card: {
-    width: "100%",
-    maxWidth: 1000,
-    alignSelf: "center",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 16,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
-  headerIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  page: { padding: 16, paddingBottom: 42, gap: 12 },
+  tabRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tab: { borderWidth: 1, borderRadius: 22, paddingVertical: 9, paddingHorizontal: 13 },
+  card: { width: "100%", maxWidth: 1100, alignSelf: "center", borderWidth: 1, borderRadius: 16, padding: 15 },
+  cardHeader: { flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 14 },
+  headerIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   title: { fontSize: 17, fontWeight: "700" },
-  searchBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { borderWidth: 1, borderRadius: 20, paddingVertical: 4, paddingHorizontal: 10 },
-  row: { borderWidth: 1, borderRadius: 12, marginBottom: 8, overflow: "hidden" },
-  rowHead: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10 },
-  pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 8 },
-  detail: { gap: 1 },
-  msg: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 10,
-  },
-  empty: { textAlign: "center", paddingVertical: 16, fontSize: 14 },
-  moreBtn: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: "center",
-    marginTop: 10,
-  },
+  searchBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 1 },
+  filterGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  input: { flexGrow: 1, flexBasis: 180, borderWidth: 1, borderRadius: 9, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
+  chip: { borderWidth: 1, borderRadius: 20, paddingVertical: 5, paddingHorizontal: 10 },
+  row: { borderWidth: 1, borderRadius: 12, marginTop: 9, overflow: "hidden" },
+  rowHead: { flexDirection: "row", alignItems: "center", gap: 10, padding: 11 },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 9 },
+  errorBox: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#FDECEA", padding: 10, borderRadius: 10, marginTop: 10 },
+  center: { alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 34 },
+  empty: { textAlign: "center", paddingVertical: 24, fontSize: 13 },
+  pagination: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 14 },
+  pageButton: { borderWidth: 1, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 11 },
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", alignItems: "center", padding: 20 },
+  modal: { width: "100%", maxWidth: 360, borderRadius: 15, padding: 20, gap: 15 },
 });

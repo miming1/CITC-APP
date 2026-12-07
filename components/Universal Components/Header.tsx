@@ -56,9 +56,9 @@ const ADMIN_ITEMS: NavItem[] = [
   { label: "Procedures", route: "/ProcedurePage", icon: "document-text-outline", description: "View academic procedures", primary: true },
   { label: "FAQs", route: "/FAQPage", icon: "help-circle-outline", description: "View frequently asked questions", primary: true },
   { label: "Active Submissions", route: "/ActiveRequests", icon: "time-outline", description: "Documents awaiting action", primary: true },
-  { label: "Transaction History", route: "/AdminTransHis", icon: "archive-outline", description: "Approved and finalized transactions" },
-  { label: "Manage Accounts", route: "/manage-accounts", icon: "people-outline", description: "Create and manage accounts", roles: [2, 3, 4] },
-  { label: "Transaction Logs", route: "/TransactionLogs", icon: "archive-outline", description: "View transaction logs", roles: [2, 3, 4] },
+  { label: "Transaction History", route: "/AdminTransHis", icon: "archive-outline", description: "Your personal administrative transactions", roles: [3, 4, 5, 6],},
+  { label: "Transaction Logs", route: "/TransactionLogs", icon: "archive-outline", description: "System-wide administrative audit logs", roles: [2],},
+  { label: "Manage Accounts", route: "/ManageAccounts", icon: "people-outline", description: "Create and manage accounts", roles: [2, 3, 4] },
   { label: "Profile", route: "/Profile", icon: "person-circle-outline", description: "Manage your account details" },
 ];
 

@@ -200,6 +200,11 @@ def account_permissions(request, user_id):
 
     if starts_raw or ends_raw:
 
+        if role_of(profile) not in (DEAN, CHAIR):
+            return deny(
+                "Only the Dean and Chairperson can grant interim permissions."
+            )
+
         if not ends_raw:
             return Response(
                 {"error": "An interim permission needs an end date."},

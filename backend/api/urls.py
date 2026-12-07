@@ -13,11 +13,18 @@ urlpatterns = [
 
     # ADMIN / ACCOUNTS
     path("admin/statistics/", views.admin_statistics),
-    path("admin/transaction-history/", views.admin_transaction_history),
+    #path("admin/transaction-history/", views.admin_transaction_history),
     path("offices/", views.list_offices),
     path("accounts/", views.list_accounts),
     path("accounts/create/", views.create_account),
-    path("accounts/<uuid:user_id>/active/", views.set_account_active),
+    path("accounts/", views.list_accounts),
+    path("accounts/create/", views.create_account),
+    path("admin/transaction-history/", views.admin_transaction_history, name="admin_transaction_history"),
+    path("admin/transaction-logs/", views.operational_transaction_logs, name="operational_transaction_logs",),
+
+    # ACCOUNT DEACTIVATION
+    path("accounts/<uuid:user_id>/deactivation-info/", views.account_deactivation_info,),
+    path("accounts/<uuid:user_id>/active/", views.set_account_active,),
     
     # ACCOUNT DEACTIVATION REQUESTS
     path("deactivation-requests/", views.list_deactivation_requests),

@@ -41,7 +41,7 @@ export interface FAQCategory {
   id: string;
   category_name: string;
   procedure_id: string;
-  faq_count?: number; // optional: shown as "N questions" when provided
+  faq_count?: number; 
 }
 
 

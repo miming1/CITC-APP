@@ -125,8 +125,10 @@ class Users(models.Model):
         related_name="profile",
     )
 
-    first_name = models.TextField(blank=False, null=False, default="(no first name yet)")
-    last_name = models.TextField(blank=False, null=False, default="(no last name yet)")
+    #first_name = models.TextField(blank=False, null=False, default="(no first name yet)")
+    #last_name = models.TextField(blank=False, null=False, default="(no last name yet)")
+    first_name = models.TextField(blank=False, null=False)
+    last_name = models.TextField(blank=False, null=False)
     year_level = models.SmallIntegerField(blank=True, null=True)
     program = models.TextField(blank=True, null=True)
 
@@ -463,3 +465,47 @@ class UserPermissions(models.Model):
 
     class Meta:
         db_table = "user_permissions"
+
+
+class AdminAuditLog(models.Model):
+    CATEGORY_CHOICES = (
+        ("request", "Request"),
+        ("account", "Account"),
+        ("content", "Content"),
+    )
+
+    audit_id = models.BigAutoField(primary_key=True)
+    actor = models.ForeignKey(
+        "Users",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="admin_audit_events",
+    )
+    actor_name = models.CharField(max_length=255, blank=True, default="")
+    actor_role = models.CharField(max_length=100, blank=True, default="")
+    actor_office = models.CharField(max_length=150, blank=True, default="")
+
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    action = models.CharField(max_length=100)
+    object_type = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=100, blank=True, default="")
+    object_label = models.TextField(blank=True, default="")
+
+    before_data = models.JSONField(null=True, blank=True)
+    after_data = models.JSONField(null=True, blank=True)
+    details = models.JSONField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "admin_audit_logs"
+        ordering = ["-created_at", "-audit_id"]
+        indexes = [
+            models.Index(fields=["actor", "-created_at"], name="audit_actor_date_idx"),
+            models.Index(fields=["category", "-created_at"], name="audit_cat_date_idx"),
+            models.Index(fields=["-created_at"], name="audit_created_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.category}:{self.action}:{self.object_type}:{self.object_id}"

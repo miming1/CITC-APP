@@ -80,6 +80,44 @@ type Account = {
   deactivation_mode: "direct" | "request" | "none";
 };
 
+type DeactivationRequest = {
+  request_id: number;
+  target_user_id: string;
+  target_name: string;
+  target_id_number: number;
+  reason: string;
+  status: string;
+  created_at: string;
+  remarks: string | null;
+  active_submission_count: number;
+
+  active_submissions: {
+    request_id: number | null;
+    procedure_name: string;
+    document_name: string;
+    reference_code: string | null;
+    status: string;
+    updated_at: string;
+  }[];
+};
+
+type ActiveAssignment = {
+  req_doc_id: number;
+  request_id: number | null;
+  document_name: string;
+  procedure_name: string;
+  status: string;
+  reference_code: string | null;
+};
+
+type ReplacementCandidate = {
+  user_id: string;
+  name: string;
+  id_number: number;
+  role_id: number;
+  office_name: string | null;
+};
+
 type PermItem = {
   key: string;
   label: string;
@@ -566,6 +604,17 @@ export default function ManageAccounts() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const [deactivationRequests, setDeactivationRequests] =
+  useState<DeactivationRequest[]>([]);
+
+  const [selectedDeactivationRequest, setSelectedDeactivationRequest] =
+    useState<DeactivationRequest | null>(null);
+
+  const [reviewRemarks, setReviewRemarks] = useState("");
+
+  const [reviewSaving, setReviewSaving] = useState(false);
+
   // only used on small screens, where the form is collapsed behind a button
   const [showForm, setShowForm] = useState(false);
 
@@ -577,6 +626,18 @@ export default function ManageAccounts() {
 
   const [deactivationSaving, setDeactivationSaving] =
     useState(false);
+
+  const [deactivationInfoLoading, setDeactivationInfoLoading] =
+    useState(false);
+
+  const [deactivationAssignments, setDeactivationAssignments] =
+    useState<ActiveAssignment[]>([]);
+
+  const [replacementCandidates, setReplacementCandidates] =
+    useState<ReplacementCandidate[]>([]);
+
+  const [selectedReplacementId, setSelectedReplacementId] =
+    useState("");
 
   // permissions modal (edit an existing account)
   const [permTarget, setPermTarget] = useState<Account | null>(null);
@@ -596,6 +657,28 @@ export default function ManageAccounts() {
     const token = await getToken();
     if (!token) throw new Error("Please log in again.");
     return { Authorization: `Token ${token}`, "Content-Type": "application/json" };
+  }
+
+  async function loadDeactivationRequests(
+    headers: Record<string, string>
+  ) {
+
+    const res = await fetch(
+      `${API_BASE_URL}/deactivation-requests/?status=Pending`,
+      { headers }
+    );
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(
+        data.error || "Failed to load deactivation requests."
+      );
+    }
+
+    setDeactivationRequests(
+      Array.isArray(data) ? data : []
+    );
   }
 
   async function loadAccounts(headers: Record<string, string>) {
@@ -621,6 +704,9 @@ export default function ManageAccounts() {
         if (list.length === 1) setNewRole(String(list[0]));
 
         await loadAccounts(headers);
+        if (me.role_id === 2) {
+          await loadDeactivationRequests(headers);
+        }
       } catch (e: any) {
         setMessage({ type: "error", text: e.message || "Something went wrong." });
       } finally {
@@ -758,10 +844,71 @@ export default function ManageAccounts() {
 
     setMessage(null);
 
-    // Deactivation requires a reason.
+    // ==========================================
+    // DEACTIVATION
+    // Load active assignments and replacements.
+    // ==========================================
+
     if (a.is_active) {
+
       setDeactivationTarget(a);
       setDeactivationReason("");
+
+      setDeactivationAssignments([]);
+      setReplacementCandidates([]);
+      setSelectedReplacementId("");
+
+      setDeactivationInfoLoading(true);
+
+      try {
+
+        const headers = await authHeaders();
+
+        const res = await fetch(
+          `${API_BASE_URL}/accounts/${a.user_id}/deactivation-info/`,
+          {
+            method: "GET",
+            headers,
+          }
+        );
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(
+            data.error || "Failed to load deactivation information."
+          );
+        }
+
+        const assignments: ActiveAssignment[] =
+          data.active_assignments ?? [];
+
+        const candidates: ReplacementCandidate[] =
+          data.eligible_replacements ?? [];
+
+        setDeactivationAssignments(assignments);
+        setReplacementCandidates(candidates);
+
+        // Automatically select the replacement if there is only one.
+        if (candidates.length === 1) {
+          setSelectedReplacementId(candidates[0].user_id);
+        }
+
+      } catch (e: any) {
+
+        setDeactivationTarget(null);
+
+        setMessage({
+          type: "error",
+          text: e.message || "Failed to load deactivation information.",
+        });
+
+      } finally {
+
+        setDeactivationInfoLoading(false);
+
+      }
+
       return;
     }
 
@@ -816,30 +963,46 @@ export default function ManageAccounts() {
     if (!reason) {
       return setMessage({
         type: "error",
-        text: "Please provide a reason for deactivation."
+        text: "Please provide a reason for deactivation.",
+      });
+    }
+
+    // Active assignments require a replacement.
+    if (
+      deactivationAssignments.length > 0 &&
+      !selectedReplacementId
+    ) {
+      return setMessage({
+        type: "error",
+        text: "Please select an eligible replacement account.",
       });
     }
 
     try {
 
       setDeactivationSaving(true);
+      setMessage(null);
 
       const headers = await authHeaders();
 
       const target = deactivationTarget;
 
-      let endpoint = "";
-      let payload: any = {};
+      const res = await fetch(
+        `${API_BASE_URL}/accounts/${target.user_id}/active/`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            active: false,
+            reason,
 
-      // Account creators directly deactivate only accounts returned with can_manage=true.
-      endpoint = `${API_BASE_URL}/accounts/${target.user_id}/active/`;
-      payload = { active: false, reason };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-      });
+            replacement_user_id:
+              deactivationAssignments.length > 0
+                ? selectedReplacementId
+                : null,
+          }),
+        }
+      );
 
       const data = await res.json();
 
@@ -847,7 +1010,7 @@ export default function ManageAccounts() {
 
         setMessage({
           type: "error",
-          text: data.error || "Deactivation failed."
+          text: data.error || "Deactivation failed.",
         });
 
         return;
@@ -856,23 +1019,87 @@ export default function ManageAccounts() {
       setDeactivationTarget(null);
       setDeactivationReason("");
 
+      setDeactivationAssignments([]);
+      setReplacementCandidates([]);
+      setSelectedReplacementId("");
+
       await loadAccounts(headers);
 
       setMessage({
         type: "success",
-        text: "Account deactivated successfully."
+        text:
+          data.reassigned_count > 0
+            ? `Account deactivated successfully. ${data.reassigned_count} active request document(s) reassigned.`
+            : "Account deactivated successfully. No active assignments needed reassignment.",
       });
 
     } catch (e: any) {
 
       setMessage({
         type: "error",
-        text: e.message || "Deactivation failed."
+        text: e.message || "Deactivation failed.",
       });
 
     } finally {
 
       setDeactivationSaving(false);
+
+    }
+  }
+
+  async function reviewDeactivation(
+    status: "approved" | "rejected"
+  ) {
+
+    if (!selectedDeactivationRequest) return;
+
+    try {
+
+      setReviewSaving(true);
+
+      const headers = await authHeaders();
+
+      const res = await fetch(
+        `${API_BASE_URL}/deactivation-requests/${selectedDeactivationRequest.request_id}/review/`,
+        {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({
+            status,
+            remarks: reviewRemarks.trim(),
+          }),
+        }
+      );
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Failed to review request."
+        );
+      }
+
+      setSelectedDeactivationRequest(null);
+      setReviewRemarks("");
+
+      await loadDeactivationRequests(headers);
+      await loadAccounts(headers);
+
+      setMessage({
+        type: "success",
+        text: data.message || "Request reviewed successfully.",
+      });
+
+    } catch (e: any) {
+
+      setMessage({
+        type: "error",
+        text: e.message || "Failed to review request.",
+      });
+
+    } finally {
+
+      setReviewSaving(false);
 
     }
   }
@@ -918,14 +1145,28 @@ export default function ManageAccounts() {
   }
 
   function switchPermMode(mode: "permanent" | "interim") {
+
+    // Only Dean and Chairperson can use interim permissions.
+    if (
+      mode === "interim" &&
+      myRole !== 3 &&
+      myRole !== 4
+    ) {
+      return;
+    }
+
     if (permTemporaryOnly && mode === "permanent") {
       return;
     }
 
     setPermMode(mode);
     setPermMessage(null);
-    // interim only adds permissions, so start from what the account already has
-    setPermValues(Object.fromEntries(permItems.map((i) => [i.key, i.enabled])));
+
+    setPermValues(
+      Object.fromEntries(
+        permItems.map((i) => [i.key, i.enabled])
+      )
+    );
   }
 
   async function savePermissions() {
@@ -944,7 +1185,11 @@ export default function ManageAccounts() {
 
     if (permMode === "interim") {
       const granted = permItems.filter(
-        (i) => i.can_toggle && !i.enabled && permValues[i.key]
+        (i) =>
+          !i.default &&
+          i.can_toggle &&
+          !i.enabled &&
+          permValues[i.key]
       );
       if (granted.length === 0) {
         return setPermMessage({
@@ -1234,8 +1479,7 @@ export default function ManageAccounts() {
       {createPerms.length > 0 && (
         <Field label="Permissions" color={colors.text}>
           <Text style={{ color: colors.icon, fontSize: 12, marginBottom: 4 }}>
-            Pre-ticked items are the defaults for this account type. You can only grant permissions
-            you hold yourself.
+            Default permissions start enabled. Some access permissions can be restricted, while protected permissions remain locked. You can also grant additional permissions that you hold yourself.
           </Text>
           <PermissionChecklist
             items={createPerms}
@@ -1407,6 +1651,175 @@ export default function ManageAccounts() {
     </View>
   );
 
+  const deactivationReviewCard = (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: surface,
+          borderColor: colors.border,
+          marginBottom: 16,
+        },
+      ]}
+    >
+
+      <View style={styles.cardHeader}>
+
+        <View
+          style={[
+            styles.headerIcon,
+            {
+              backgroundColor: isDark ? "#3B2F12" : "#FEF3C7",
+            },
+          ]}
+        >
+          <MaterialIcons
+            name="person-off"
+            size={22}
+            color="#D97706"
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+
+          <Text style={[styles.title, { color: colors.text }]}>
+            Student Deactivation Requests
+          </Text>
+
+          <Text style={{
+            color: colors.icon,
+            fontSize: 12,
+          }}>
+            Review student requests before deactivating accounts.
+          </Text>
+
+        </View>
+
+        <View style={[
+          styles.countBadge,
+          {
+            backgroundColor: isDark ? "#3B2F12" : "#FEF3C7",
+          },
+        ]}>
+          <Text style={{
+            color: "#B45309",
+            fontSize: 12,
+            fontWeight: "700",
+          }}>
+            {deactivationRequests.length}
+          </Text>
+        </View>
+
+      </View>
+
+      {deactivationRequests.length === 0 ? (
+
+        <Text style={{
+          color: colors.icon,
+          fontSize: 13,
+          paddingVertical: 12,
+        }}>
+          No pending student deactivation requests.
+        </Text>
+
+      ) : (
+
+        deactivationRequests.map((item) => (
+
+          <View
+            key={item.request_id}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 12,
+              padding: 14,
+              marginBottom: 10,
+            }}
+          >
+
+            <View style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}>
+
+              <Text style={{
+                color: colors.text,
+                fontWeight: "700",
+                fontSize: 14,
+                flex: 1,
+              }}>
+                {item.target_name}
+              </Text>
+
+              <View style={{
+                backgroundColor: "#FEF3C7",
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                borderRadius: 20,
+              }}>
+                <Text style={{
+                  color: "#92400E",
+                  fontWeight: "700",
+                  fontSize: 10,
+                }}>
+                  PENDING
+                </Text>
+              </View>
+
+            </View>
+
+            <Text style={{
+              color: colors.icon,
+              fontSize: 12,
+              marginTop: 5,
+            }}>
+              ID Number: {item.target_id_number}
+            </Text>
+
+            <Text style={{
+              color: colors.icon,
+              fontSize: 12,
+              marginTop: 4,
+            }}>
+              Active submissions: {item.active_submission_count}
+            </Text>
+
+            <Text style={{
+              color: colors.icon,
+              fontSize: 12,
+              marginTop: 4,
+            }}>
+              Reason: {item.reason}
+            </Text>
+
+            <TouchableOpacity
+              onPress={() => {
+                setSelectedDeactivationRequest(item);
+                setReviewRemarks("");
+              }}
+              style={[
+                styles.button,
+                {
+                  marginTop: 12,
+                  backgroundColor: colors.tint,
+                },
+              ]}
+            >
+              <Text style={styles.buttonText}>
+                Review Request
+              </Text>
+            </TouchableOpacity>
+
+          </View>
+
+        ))
+
+      )}
+
+    </View>
+  );
+
   // ── layout ───────────────────────────────────────────────────
   if (allowed.length === 0) {
     return (
@@ -1452,7 +1865,11 @@ export default function ManageAccounts() {
   // interim mode only adds: anything the account already has is locked
   const lockedInInterim =
     permMode === "interim"
-      ? new Set(permItems.filter((i) => i.enabled).map((i) => i.key))
+      ? new Set(
+          permItems
+            .filter((i) => i.default || i.enabled)
+            .map((i) => i.key)
+        )
       : undefined;
 
   const labelFor = (key: string) => permItems.find((i) => i.key === key)?.label ?? key;
@@ -1468,12 +1885,18 @@ export default function ManageAccounts() {
           <ScrollView style={styles.formCol} keyboardShouldPersistTaps="handled">
             {formCard}
           </ScrollView>
-          <View style={styles.listCol}>{listCard}</View>
+          <View style={styles.listCol}>
+            {myRole === 2 && deactivationReviewCard}
+            {listCard}
+          </View>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.wrapSmall}>
             {formVisible && formCard}
+
+            {myRole === 2 && deactivationReviewCard}
+
             {listCard}
           </View>
         </ScrollView>
@@ -1483,7 +1906,11 @@ export default function ManageAccounts() {
         visible={!!deactivationTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => setDeactivationTarget(null)}
+        onRequestClose={() => {
+          if (!deactivationSaving) {
+            setDeactivationTarget(null);
+          }
+        }}
       >
         <View style={styles.pickerBackdrop}>
 
@@ -1494,90 +1921,608 @@ export default function ManageAccounts() {
                 backgroundColor: surface,
                 borderColor: colors.border,
                 padding: 18,
-              }
+                maxHeight: "90%",
+              },
             ]}
           >
 
-            <Text
-              style={{
+            <ScrollView
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+            >
+
+              {/* TITLE */}
+
+              <Text
+                style={{
+                  color: colors.text,
+                  fontSize: 19,
+                  fontWeight: "700",
+                  marginBottom: 8,
+                }}
+              >
+                Deactivate Account
+              </Text>
+
+              <Text
+                style={{
+                  color: colors.icon,
+                  fontSize: 13,
+                  marginBottom: 16,
+                }}
+              >
+                Account:{" "}
+                {cleanName(deactivationTarget?.student_name ?? "") ||
+                  "Name not set"}
+              </Text>
+
+              {/* INFORMATION */}
+
+              <View
+                style={{
+                  backgroundColor: isDark ? "#3B2F12" : "#FEF3C7",
+                  borderRadius: 10,
+                  padding: 12,
+                  marginBottom: 18,
+                }}
+              >
+
+                <Text
+                  style={{
+                    color: isDark ? "#FDE68A" : "#92400E",
+                    fontSize: 13,
+                    lineHeight: 20,
+                  }}
+                >
+                  Deactivating this account will remove the user's ability
+                  to log in. Existing records, documents, and action history
+                  will be retained.
+                </Text>
+
+              </View>
+
+              {/* ACTIVE ASSIGNMENTS */}
+
+              <Text
+                style={{
+                  color: colors.text,
+                  fontSize: 15,
+                  fontWeight: "700",
+                  marginBottom: 10,
+                }}
+              >
+                Active Assigned Requests
+              </Text>
+
+              {deactivationInfoLoading ? (
+
+                <ActivityIndicator
+                  size="large"
+                  color={GOLD}
+                  style={{ marginVertical: 20 }}
+                />
+
+              ) : deactivationAssignments.length === 0 ? (
+
+                <View
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 10,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+
+                  <MaterialIcons
+                    name="check-circle-outline"
+                    size={24}
+                    color="#16A34A"
+                  />
+
+                  <Text
+                    style={{
+                      color: colors.text,
+                      fontSize: 13,
+                      marginTop: 8,
+                      lineHeight: 20,
+                    }}
+                  >
+                    This account has no active assigned requests.
+                    It can be deactivated without transferring any
+                    assignments.
+                  </Text>
+
+                </View>
+
+              ) : (
+
+                <>
+
+                  <Text
+                    style={{
+                      color: colors.icon,
+                      fontSize: 12,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {deactivationAssignments.length} active request
+                    document(s) need to be reassigned before this account
+                    can be deactivated.
+                  </Text>
+
+                  {deactivationAssignments.map((item) => (
+
+                    <View
+                      key={item.req_doc_id}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        borderRadius: 10,
+                        padding: 12,
+                        marginBottom: 10,
+                      }}
+                    >
+
+                      <Text
+                        style={{
+                          color: colors.text,
+                          fontWeight: "700",
+                          fontSize: 14,
+                        }}
+                      >
+                        {item.document_name}
+                      </Text>
+
+                      <Text
+                        style={{
+                          color: colors.icon,
+                          fontSize: 12,
+                          marginTop: 5,
+                        }}
+                      >
+                        Request ID: {item.request_id ?? "Unavailable"}
+                      </Text>
+
+                      <Text
+                        style={{
+                          color: colors.icon,
+                          fontSize: 12,
+                          marginTop: 4,
+                        }}
+                      >
+                        Procedure: {item.procedure_name}
+                      </Text>
+
+                      <Text
+                        style={{
+                          color: colors.icon,
+                          fontSize: 12,
+                          marginTop: 4,
+                        }}
+                      >
+                        Reference: {item.reference_code || "Not available"}
+                      </Text>
+
+                      <Text
+                        style={{
+                          color: colors.icon,
+                          fontSize: 12,
+                          marginTop: 4,
+                        }}
+                      >
+                        Status: {item.status}
+                      </Text>
+
+                    </View>
+
+                  ))}
+
+                  {/* REPLACEMENT SELECTION */}
+
+                  <Text
+                    style={{
+                      color: colors.text,
+                      fontSize: 14,
+                      fontWeight: "700",
+                      marginTop: 10,
+                      marginBottom: 6,
+                    }}
+                  >
+                    Select Replacement Account
+                  </Text>
+
+                  {replacementCandidates.length === 0 ? (
+
+                    <View
+                      style={{
+                        backgroundColor: isDark ? "#451A1A" : "#FEE2E2",
+                        padding: 12,
+                        borderRadius: 10,
+                        marginBottom: 16,
+                      }}
+                    >
+
+                      <Text
+                        style={{
+                          color: isDark ? "#FCA5A5" : "#991B1B",
+                          fontSize: 13,
+                          lineHeight: 20,
+                        }}
+                      >
+                        No eligible active replacement account was found
+                        in the same office with the required permissions.
+                        Deactivation is currently unavailable because
+                        active assignments cannot be left unassigned.
+                      </Text>
+
+                    </View>
+
+                  ) : (
+
+                    <OfficeSelect
+                      label="Replacement Personnel"
+                      data={replacementCandidates.map((candidate) => ({
+                        label:
+                          `${candidate.name} · ${candidate.id_number}`,
+                        value: candidate.user_id,
+                      }))}
+                      value={selectedReplacementId}
+                      onSelect={setSelectedReplacementId}
+                      placeholder="Choose replacement personnel"
+                      colors={colors}
+                      surface={surface}
+                      inputBg={inputBg}
+                    />
+
+                  )}
+
+                </>
+
+              )}
+
+              {/* REASON */}
+
+              <Text
+                style={{
+                  color: colors.text,
+                  fontSize: 14,
+                  fontWeight: "700",
+                  marginTop: 12,
+                  marginBottom: 6,
+                }}
+              >
+                Reason for Deactivation
+              </Text>
+
+              <TextInput
+                value={deactivationReason}
+                onChangeText={setDeactivationReason}
+                placeholder="Enter the reason for deactivation..."
+                placeholderTextColor={colors.icon}
+                multiline
+                textAlignVertical="top"
+                style={{
+                  minHeight: 100,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 10,
+                  padding: 12,
+                  color: colors.text,
+                  backgroundColor: inputBg,
+                  marginBottom: 16,
+                }}
+              />
+
+              {/* CONFIRM */}
+
+              <TouchableOpacity
+                onPress={submitDeactivation}
+                disabled={
+                  deactivationSaving ||
+                  deactivationInfoLoading ||
+                  (
+                    deactivationAssignments.length > 0 &&
+                    (
+                      !selectedReplacementId ||
+                      replacementCandidates.length === 0
+                    )
+                  )
+                }
+                style={[
+                  styles.button,
+                  {
+                    opacity:
+                      deactivationSaving ||
+                      deactivationInfoLoading ||
+                      (
+                        deactivationAssignments.length > 0 &&
+                        (
+                          !selectedReplacementId ||
+                          replacementCandidates.length === 0
+                        )
+                      )
+                        ? 0.5
+                        : 1,
+                  },
+                ]}
+              >
+
+                {deactivationSaving ? (
+
+                  <ActivityIndicator color="#FFFFFF" />
+
+                ) : (
+
+                  <Text style={styles.buttonText}>
+                    Confirm Deactivation
+                  </Text>
+
+                )}
+
+              </TouchableOpacity>
+
+              {/* CANCEL */}
+
+              <TouchableOpacity
+                onPress={() => setDeactivationTarget(null)}
+                disabled={deactivationSaving}
+                style={{
+                  alignItems: "center",
+                  paddingVertical: 14,
+                }}
+              >
+
+                <Text
+                  style={{
+                    color: colors.icon,
+                    fontWeight: "600",
+                  }}
+                >
+                  Cancel
+                </Text>
+
+              </TouchableOpacity>
+
+            </ScrollView>
+
+          </View>
+
+        </View>
+      </Modal>
+
+      <Modal
+        visible={!!selectedDeactivationRequest}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!reviewSaving) {
+            setSelectedDeactivationRequest(null);
+          }
+        }}
+      >
+        <View style={styles.pickerBackdrop}>
+
+          <View style={[
+            styles.pickerCard,
+            {
+              backgroundColor: surface,
+              borderColor: colors.border,
+              padding: 20,
+              maxWidth: 500,
+              maxHeight: "90%",
+            },
+          ]}>
+
+            <ScrollView showsVerticalScrollIndicator>
+
+              <Text style={{
                 color: colors.text,
-                fontSize: 17,
+                fontSize: 19,
                 fontWeight: "700",
                 marginBottom: 8,
-              }}
-            >
-              Deactivate Account
-            </Text>
+              }}>
+                Review Deactivation Request
+              </Text>
 
-            <Text
-              style={{
+              <Text style={{
                 color: colors.icon,
                 fontSize: 13,
-                marginBottom: 14,
-              }}
-            >
-              Account: {cleanName(deactivationTarget?.student_name ?? "") || "Name not set"}
-            </Text>
+                marginBottom: 15,
+              }}>
+                Student: {selectedDeactivationRequest?.target_name}
+              </Text>
 
-            <Text
-              style={{
+              <Text style={{
                 color: colors.text,
-                fontSize: 13,
-                fontWeight: "600",
-                marginBottom: 6,
-              }}
-            >
-              Reason for deactivation
-            </Text>
+                fontWeight: "700",
+                marginBottom: 5,
+              }}>
+                Reason for Deactivation
+              </Text>
 
-            <TextInput
-              value={deactivationReason}
-              onChangeText={setDeactivationReason}
-              placeholder="Enter the reason..."
-              placeholderTextColor={colors.icon}
-              multiline
-              textAlignVertical="top"
-              style={{
-                minHeight: 100,
-                borderWidth: 1,
-                borderColor: colors.border,
+              <Text style={{
+                color: colors.icon,
+                fontSize: 14,
+                lineHeight: 21,
+                marginBottom: 18,
+              }}>
+                {selectedDeactivationRequest?.reason}
+              </Text>
+
+              <Text style={{
+                color: colors.text,
+                fontWeight: "700",
+                marginBottom: 10,
+              }}>
+                Active Submissions
+              </Text>
+
+              {selectedDeactivationRequest?.active_submissions.length === 0 ? (
+
+                <Text style={{
+                  color: colors.icon,
+                  fontSize: 13,
+                  marginBottom: 15,
+                }}>
+                  This student has no active submissions.
+                </Text>
+
+              ) : (
+
+                selectedDeactivationRequest?.active_submissions.map(
+                  (item, index) => (
+
+                    <View
+                      key={`${item.request_id}-${index}`}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        borderRadius: 10,
+                        padding: 12,
+                        marginBottom: 10,
+                      }}
+                    >
+
+                      <Text style={{
+                        color: colors.text,
+                        fontWeight: "700",
+                      }}>
+                        {item.document_name || "Document"}
+                      </Text>
+
+                      <Text style={{
+                        color: colors.icon,
+                        fontSize: 12,
+                        marginTop: 4,
+                      }}>
+                        Procedure: {item.procedure_name}
+                      </Text>
+
+                      <Text style={{
+                        color: colors.icon,
+                        fontSize: 12,
+                        marginTop: 4,
+                      }}>
+                        Reference: {item.reference_code || "N/A"}
+                      </Text>
+
+                      <Text style={{
+                        color: colors.icon,
+                        fontSize: 12,
+                        marginTop: 4,
+                      }}>
+                        Status: {item.status}
+                      </Text>
+
+                    </View>
+
+                  )
+                )
+
+              )}
+
+              <Text style={{
+                color: colors.text,
+                fontWeight: "700",
+                marginTop: 12,
+                marginBottom: 6,
+              }}>
+                Administrator Remarks
+              </Text>
+
+              <TextInput
+                value={reviewRemarks}
+                onChangeText={setReviewRemarks}
+                placeholder="Optional remarks..."
+                placeholderTextColor={colors.icon}
+                multiline
+                textAlignVertical="top"
+                style={{
+                  minHeight: 85,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 10,
+                  padding: 12,
+                  color: colors.text,
+                  backgroundColor: inputBg,
+                  marginBottom: 18,
+                }}
+              />
+
+              <View style={{
+                backgroundColor: isDark ? "#3B2F12" : "#FEF3C7",
                 borderRadius: 10,
                 padding: 12,
-                color: colors.text,
-                backgroundColor: inputBg,
-                marginBottom: 14,
-              }}
-            />
-
-            <TouchableOpacity
-              onPress={submitDeactivation}
-              disabled={deactivationSaving}
-              style={[
-                styles.button,
-                deactivationSaving && { opacity: 0.6 }
-              ]}
-            >
-              {deactivationSaving ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.buttonText}>
-                  Confirm Deactivation
+                marginBottom: 18,
+              }}>
+                <Text style={{
+                  color: isDark ? "#FDE68A" : "#92400E",
+                  fontSize: 12,
+                  lineHeight: 19,
+                }}>
+                  Approving this request will deactivate the student's login
+                  account and archive their unfinished submissions from active
+                  processing. Their records and history will remain available.
+                  This decision should only be approved after reviewing the
+                  information above.
                 </Text>
-              )}
-            </TouchableOpacity>
+              </View>
 
-            <TouchableOpacity
-              onPress={() => setDeactivationTarget(null)}
-              disabled={deactivationSaving}
-              style={{
-                alignItems: "center",
-                paddingVertical: 12,
-              }} 
-            >
-              <Text style={{ color: colors.icon, fontWeight: "600" }}>
-                Cancel
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                disabled={reviewSaving}
+                onPress={() => reviewDeactivation("approved")}
+                style={[
+                  styles.button,
+                  {
+                    backgroundColor: "#DC2626",
+                    opacity: reviewSaving ? 0.6 : 1,
+                  },
+                ]}
+              >
+                {reviewSaving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.buttonText}>
+                    Approve Deactivation
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={reviewSaving}
+                onPress={() => reviewDeactivation("rejected")}
+                style={[
+                  styles.button,
+                  {
+                    backgroundColor: "#16A34A",
+                    marginTop: 10,
+                    opacity: reviewSaving ? 0.6 : 1,
+                  },
+                ]}
+              >
+                <Text style={styles.buttonText}>
+                  Reject Request
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                disabled={reviewSaving}
+                onPress={() => setSelectedDeactivationRequest(null)}
+                style={{
+                  alignItems: "center",
+                  paddingVertical: 14,
+                }}
+              >
+                <Text style={{
+                  color: colors.icon,
+                  fontWeight: "600",
+                }}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+            </ScrollView>
 
           </View>
 
@@ -1625,10 +2570,16 @@ export default function ManageAccounts() {
                             label: "Permanent change",
                             value: "permanent",
                           },
-                          {
-                            label: "Temporary (interim)",
-                            value: "interim",
-                          },
+                          ...(
+                            myRole === 3 || myRole === 4
+                              ? [
+                                  {
+                                    label: "Temporary (interim)",
+                                    value: "interim",
+                                  },
+                                ]
+                              : []
+                          ),
                         ]
                   }
                   value={permMode}
@@ -1642,7 +2593,7 @@ export default function ManageAccounts() {
                 <Text style={{ color: colors.icon, fontSize: 12, marginTop: 10, marginBottom: 6 }}>
                   {permMode === "interim"
                     ? "Tick additional permissions to grant temporarily. Existing permissions remain unchanged, and temporary grants expire automatically."
-                    : "Default permissions are fixed and cannot be removed. You can add or remove only additional permissions that you are authorized to grant."}
+                    : "Protected default permissions remain locked. Other default permissions can be restricted, and authorized additional permissions can be granted or removed."}
                 </Text>
 
                 <PermissionChecklist
