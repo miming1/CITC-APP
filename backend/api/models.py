@@ -125,8 +125,10 @@ class Users(models.Model):
         related_name="profile",
     )
 
-    first_name = models.TextField(blank=False, null=False, default="(no first name yet)")
-    last_name = models.TextField(blank=False, null=False, default="(no last name yet)")
+    #first_name = models.TextField(blank=False, null=False, default="(no first name yet)")
+    #last_name = models.TextField(blank=False, null=False, default="(no last name yet)")
+    first_name = models.TextField(blank=False, null=False)
+    last_name = models.TextField(blank=False, null=False)
     year_level = models.SmallIntegerField(blank=True, null=True)
     program = models.TextField(blank=True, null=True)
 
@@ -380,5 +382,130 @@ class RequestDocuments(models.Model):
         default=False
     )
 
+    assignee = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="assigned_documents")
+    receiver = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="received_documents")
+
     class Meta:
         db_table = "request_documents"
+
+class AccountDeactivationRequests(models.Model):
+    STATUS_PENDING = "Pending"
+    STATUS_APPROVED = "Approved"
+    STATUS_REJECTED = "Rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    request_id = models.AutoField(primary_key=True)
+
+    target_user = models.ForeignKey(
+        Users,
+        on_delete=models.CASCADE,
+        related_name="deactivation_requests"
+    )
+
+    requested_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="submitted_deactivation_requests"
+    )
+
+    approved_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_deactivation_requests"
+    )
+
+    reason = models.TextField()
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING
+    )
+
+    remarks = models.TextField(blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = "account_deactivation_requests"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["target_user"],
+                condition=models.Q(status="Pending"),
+                name="unique_pending_deactivation_request"
+            )
+        ]
+
+    def __str__(self):
+        return f"Deactivation request #{self.request_id} - {self.status}"
+
+class UserPermissions(models.Model):
+    user = models.ForeignKey(Users, on_delete=models.CASCADE, related_name="permission_overrides")
+    permission = models.CharField(max_length=50)
+    effect = models.CharField(max_length=6, default="grant")  # "grant" | "revoke"
+    granted_by = models.ForeignKey(Users, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="permissions_given")
+    starts_at = models.DateTimeField(null=True, blank=True)   # null = permanent
+    ends_at = models.DateTimeField(null=True, blank=True)     # interim end date
+    note = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "user_permissions"
+
+
+class AdminAuditLog(models.Model):
+    CATEGORY_CHOICES = (
+        ("request", "Request"),
+        ("account", "Account"),
+        ("content", "Content"),
+    )
+
+    audit_id = models.BigAutoField(primary_key=True)
+    actor = models.ForeignKey(
+        "Users",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="admin_audit_events",
+    )
+    actor_name = models.CharField(max_length=255, blank=True, default="")
+    actor_role = models.CharField(max_length=100, blank=True, default="")
+    actor_office = models.CharField(max_length=150, blank=True, default="")
+
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    action = models.CharField(max_length=100)
+    object_type = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=100, blank=True, default="")
+    object_label = models.TextField(blank=True, default="")
+
+    before_data = models.JSONField(null=True, blank=True)
+    after_data = models.JSONField(null=True, blank=True)
+    details = models.JSONField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "admin_audit_logs"
+        ordering = ["-created_at", "-audit_id"]
+        indexes = [
+            models.Index(fields=["actor", "-created_at"], name="audit_actor_date_idx"),
+            models.Index(fields=["category", "-created_at"], name="audit_cat_date_idx"),
+            models.Index(fields=["-created_at"], name="audit_created_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.category}:{self.action}:{self.object_type}:{self.object_id}"

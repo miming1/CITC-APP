@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mobile Browser Camera</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #111;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    video, img {
+      width: 100%;
+      max-width: 480px;
+      border-radius: 12px;
+      background: #000;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      padding: 10px 16px;
+      font-size: 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+    }
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+    }
+    #error {
+      color: #f87171;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Browser Camera</h2>
+  <video id="video" autoplay playsinline></video>
+
+  <div class="controls">
+    <button id="startBtn">Start Camera</button>
+    <button id="switchBtn" disabled>Switch Camera</button>
+    <button id="snapBtn" disabled>Take Photo</button>
+  </div>
+
+  <p id="error"></p>
+  <canvas id="canvas" style="display:none;"></canvas>
+  <img id="photo" alt="Captured photo" style="display:none;" />
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const photo = document.getElementById('photo');
+    const errorEl = document.getElementById('error');
+    const startBtn = document.getElementById('startBtn');
+    const switchBtn = document.getElementById('switchBtn');
+    const snapBtn = document.getElementById('snapBtn');
+
+    let currentStream = null;
+    let useFrontCamera = false; // false = back camera ('environment'), true = front ('user')
+
+    function stopStream() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+    }
+
+    async function startCamera() {
+      errorEl.textContent = '';
+      stopStream();
+
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: useFrontCamera ? 'user' : 'environment'
+        }
+      };
+
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = currentStream;
+        switchBtn.disabled = false;
+        snapBtn.disabled = false;
+      } catch (err) {
+        errorEl.textContent = `Camera error: ${err.name} - ${err.message}`;
+      }
+    }
+
+    startBtn.addEventListener('click', startCamera);
+
+    switchBtn.addEventListener('click', () => {
+      useFrontCamera = !useFrontCamera;
+      startCamera();
+    });
+
+    snapBtn.addEventListener('click', () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      photo.src = canvas.toDataURL('image/png');
+      photo.style.display = 'block';
+    });
+  </script>
+</body>
+</html>

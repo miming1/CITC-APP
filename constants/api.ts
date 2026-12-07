@@ -6,6 +6,7 @@ export const ENDPOINTS = {
   me:         `${API_BASE_URL}/auth/me/`,
   procedures: `${API_BASE_URL}/procedures/`,
   createProcess: `${API_BASE_URL}/process/create/`,
+  assignableProcedureOffices: `${API_BASE_URL}/assignable-procedure-offices/`,
   faqCategories: `${API_BASE_URL}/faq-categories/`,
   faqs:       `${API_BASE_URL}/faqs/`,
   submitReq:  `${API_BASE_URL}/requests/`,
@@ -16,9 +17,17 @@ export const ENDPOINTS = {
   verifyPassword: `${API_BASE_URL}/verify-password/`,
   notifications: `${API_BASE_URL}/notifications/`,
   markNotificationsRead:`${API_BASE_URL}/notifications/read/`,
-  adminTransHistory: `${API_BASE_URL}/admin/transaction-history/`,
   userSubmissionHistory:   `${API_BASE_URL}/submission-history/`,
-  adminTransactionHistory: `${API_BASE_URL}/admin/transaction-history/`,
+  officeProcedures: `${API_BASE_URL}/offices/procedures/`,
+
+  // TRANSACTION HISTORY AND AUDIT LOGS
+  myRequestTransactions: `${API_BASE_URL}/transactions/history/requests/`,
+  myAccountTransactions: `${API_BASE_URL}/transactions/history/accounts/`,
+  myContentTransactions: `${API_BASE_URL}/transactions/history/content/`,
+
+  adminTransHistory: `${API_BASE_URL}/admin/transaction-history/`,
+  operationalTransactionLogs: `${API_BASE_URL}/admin/transaction-logs/`,
+
   // ── OTP SECURE ENDPOINTS ───────────────────
   sendSignupOtp:   `${API_BASE_URL}/auth/send-signup-otp/`,
   verifySignupOtp: `${API_BASE_URL}/auth/verify-signup-otp/`,
@@ -30,4 +39,6 @@ export const ENDPOINTS = {
   offices:       `${API_BASE_URL}/offices/`,
   accounts:      `${API_BASE_URL}/accounts/`,
   createAccount: `${API_BASE_URL}/accounts/create/`,
+  deactivateAccount: `${API_BASE_URL}/accounts/deactivate/`,
+  requestDeactivation: `${API_BASE_URL}/deactivation-requests/create/`,
 };

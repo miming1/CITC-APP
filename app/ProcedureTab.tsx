@@ -393,7 +393,7 @@ export default function ProcessScreen() {
             onSaveFAQInline={async (faq) => {
               const token = await getToken();
 
-              await fetch(
+              const response = await fetch(
                 `${API_BASE_URL}/faqs/${faq.faq_id}/`,
                 {
                   method: "PATCH",
@@ -408,7 +408,17 @@ export default function ProcessScreen() {
                 }
               );
 
+              if (!response.ok) {
+                throw new Error("FAQ update failed");
+              }
+
               await fetchAll();
+
+              setSuccessMessage("FAQ updated successfully");
+
+              setTimeout(() => {
+                setSuccessMessage("");
+              }, 3000);
             }}
 
             onRequestDelete={(faq) => {
@@ -420,17 +430,20 @@ export default function ProcessScreen() {
         )}
       </ScrollView>
 
-      {profileLoaded && !isAdmin && (
-        <FloatingButtons
-          activeTab={activeTab}
-          onTrackPress={() =>
-            router.push({
-              pathname: "/TrackingPage",
-              params: { id: procedureId },
-            })
-          }
-        />
-      )}
+      {profileLoaded && Number(roleId) === 1 && (
+      <FloatingButtons
+        activeTab={activeTab}
+        roleId={roleId}
+        officeId={userProfile?.office_id}
+        isStudent
+        onTrackPress={() =>
+          router.push({
+            pathname: "/TrackingPage",
+            params: { id: procedureId },
+          })
+        }
+      />
+    )}
 
       <DeleteModal
         visible={showDeleteModal}
@@ -467,7 +480,11 @@ export default function ProcessScreen() {
               setSelectedFAQ(null);
               setDeleteType(null);
 
-              setSuccessMessage("Deleted successfully");
+              setSuccessMessage(
+                deleteType === "faq"
+                  ? "FAQ deleted successfully"
+                  : "Procedure deleted successfully"
+              );
 
               setTimeout(() => {
                 setSuccessMessage("");

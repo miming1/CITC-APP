@@ -161,8 +161,9 @@ export default function NotificationScreen() {
           !error &&
           notifications.map((notification) => (
             <TouchableOpacity
+              disabled={notification.request == null}
               key={notification.notification_id}
-              activeOpacity={0.85}
+              activeOpacity={notification.request != null ? 0.85 : 1}
               style={[
                 styles.card,
                 {
@@ -182,14 +183,17 @@ export default function NotificationScreen() {
                 },
             ]}
               onPress={() => {
-                router.push({
-                  pathname: "/SubmissionHistory",
-                  params: {
-                    roleId,
-                    requestId: notification.request,
-                    notificationId: notification.notification_id,
-                  },
-                });
+                // Only navigate if the notification is related to a request
+                if (notification.request != null) {
+                  router.push({
+                    pathname: "/SubmissionHistory",
+                    params: {
+                      roleId,
+                      requestId: notification.request.toString(),
+                      notificationId: notification.notification_id.toString(),
+                    },
+                  });
+                }
               }}
             >
 

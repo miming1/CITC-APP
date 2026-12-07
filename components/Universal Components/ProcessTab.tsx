@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import {
+  Modal,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  useWindowDimensions,
+  useWindowDimensions
 } from "react-native";
 
 import AdminMenu from "../Admin Components/Edit&Delete";
@@ -67,7 +68,7 @@ export default function ProcessTab({
   const [showMenu, setShowMenu] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
-
+  const [showResetModal, setShowResetModal] = useState(false);
   // =========================================================
   // REQUIREMENTS
   // =========================================================
@@ -150,6 +151,17 @@ export default function ProcessTab({
       type: typeof req.is_document,
     }))
   );
+
+  const resetChecklist = () => {
+    if (checkedSteps.length === 0) return;
+    setShowResetModal(true);
+  };
+
+  const confirmResetChecklist = () => {
+    setCheckedSteps([]);
+    setShowResetModal(false);
+  };
+
   return (
     <View
       style={[
@@ -376,13 +388,25 @@ export default function ProcessTab({
           Steps
         </Text>
 
-        {isEditing && (
-          <TouchableOpacity onPress={addStep}>
-            <Text style={{ color: colors.tint }}>
-              + Add
-            </Text>
-          </TouchableOpacity>
-        )}
+        <View style={styles.stepActions}>
+          {/* STUDENT RESET BUTTON */}
+          {!isAdmin && !isEditing && checkedSteps.length > 0 && (
+            <TouchableOpacity onPress={resetChecklist}>
+              <Text style={styles.resetText}>
+                Reset Checklist
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {/* ADMIN ADD BUTTON */}
+          {isEditing && (
+            <TouchableOpacity onPress={addStep}>
+              <Text style={{ color: colors.tint }}>
+                + Add
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       {steps.map((step, index) => (
@@ -515,6 +539,54 @@ export default function ProcessTab({
           </TouchableOpacity>
         </View>
       )}
+
+      {/* RESET CHECKLIST MODAL */}
+      <Modal
+        visible={showResetModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowResetModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalContainer,
+              {
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Reset Checklist?
+            </Text>
+
+            <Text style={[styles.modalMessage, { color: colors.icon }]}>
+              Are you sure you want to uncheck all completed steps for this procedure?
+            </Text>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => setShowResetModal(false)}
+              >
+                <Text style={styles.modalCancelText}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.modalResetButton}
+                onPress={confirmResetChecklist}
+              >
+                <Text style={styles.modalResetText}>
+                  Reset
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -623,4 +695,78 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  stepActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+
+  resetText: {
+    color: "#DC2626",
+    fontSize: 13,
+    fontWeight: "600",
+    textDecorationLine: "underline",
+  },
+
+  modalOverlay: {
+  flex: 1,
+  backgroundColor: "rgba(0, 0, 0, 0.45)",
+  justifyContent: "center",
+  alignItems: "center",
+  padding: 20,
+},
+
+modalContainer: {
+  width: "100%",
+  maxWidth: 400,
+  padding: 24,
+  borderRadius: 14,
+  elevation: 8,
+  shadowColor: "#000",
+  shadowOffset: { width: 0, height: 4 },
+  shadowOpacity: 0.2,
+  shadowRadius: 8,
+},
+
+modalTitle: {
+  fontSize: 19,
+  fontWeight: "700",
+  marginBottom: 10,
+},
+
+modalMessage: {
+  fontSize: 14,
+  lineHeight: 21,
+  marginBottom: 24,
+},
+
+modalActions: {
+  flexDirection: "row",
+  justifyContent: "flex-end",
+  gap: 10,
+},
+
+modalCancelButton: {
+  paddingVertical: 10,
+  paddingHorizontal: 18,
+  borderRadius: 8,
+  backgroundColor: "#E5E7EB",
+},
+
+modalCancelText: {
+  color: "#374151",
+  fontWeight: "600",
+},
+
+modalResetButton: {
+  paddingVertical: 10,
+  paddingHorizontal: 18,
+  borderRadius: 8,
+  backgroundColor: "#DC2626",
+},
+
+modalResetText: {
+  color: "#FFFFFF",
+  fontWeight: "600",
+},
 });

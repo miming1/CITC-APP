@@ -3,6 +3,7 @@ import { createContext, ReactNode, useContext, useState } from "react";
 interface AuthUser {
   idNumber: string;
   roleId: number;
+  officeId: number | null;
 }
 
 interface AuthContextType {
@@ -24,6 +25,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
-  return ctx; 
+
+  if (!ctx) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+
+  return ctx;
 }

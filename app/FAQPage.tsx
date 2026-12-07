@@ -1,11 +1,12 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import AdminAuthModal from "../components/Admin Components/ActionAuthentication";
 import FAQModal from "../components/Admin Components/AddFAQ";
-import AdminFAQCategories from "../components/Admin Components/AdminFAQCategories";
+import AdminQuestionCategories from "../components/Admin Components/AdminFAQCategories";
 import FloatingButtons from "../components/Universal Components/FloatingButtons";
 import Header from "../components/Universal Components/Header";
 import FAQCard from "../components/Universal Components/Q&ACard";
@@ -15,6 +16,7 @@ import { ENDPOINTS } from "../constants/api";
 import { Colors } from "../constants/theme";
 import { fetchFAQCategories, fetchFAQs } from "../lib/api";
 import { getToken } from "../lib/auth";
+import { canEditProcedures, useMe } from "../lib/roles";
 
 type FAQ = {
   question: string;
@@ -43,14 +45,12 @@ export default function FAQScreen() {
     admin_mode?: string;
   }>();
 
-  const isAdmin =
-    Number(roleId) === 2 ||
-    admin_mode === "true";
+  const me = useMe();
 
-  console.log("FAQ Params:", {
-  roleId,
-  admin_mode,
-});
+  const canManageFAQ = canEditProcedures(
+    me?.role_id,
+    Number(me?.office_id)
+  );
 
   const [search, setSearch] = useState("");
   const [faqs, setFaqs] = useState<any[]>([]);
@@ -61,6 +61,7 @@ export default function FAQScreen() {
   const [showAuthModal,setShowAuthModal] = useState(false);
   const [pendingFAQ,setPendingFAQ] = useState<FAQ | null>(null);
   const [canAddFaq, setCanAddFaq] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
   const router = useRouter();
 
   const loadFAQs = async () => {
@@ -70,9 +71,9 @@ export default function FAQScreen() {
       setFaqs(Array.isArray(data) ? data : []);
       if (categoryId) {
         const cats = await fetchFAQCategories();
-        setCanAddFaq(
-          !!cats.find((c: any) => String(c.category_id) === String(categoryId))?.can_edit
-        );
+        const current = cats.find((c: any) => String(c.category_id) === String(categoryId));
+        setCanAddFaq(!!current?.can_edit);
+        setCategoryName(current?.category_name ?? "");
       }
     } catch { setError("Could not load FAQs."); setFaqs([]); }
     finally { setLoading(false); }
@@ -137,6 +138,17 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
   await loadFAQs();
 };
 
+  // Back to the topic list, keeping the same role context.
+  const goAllCategories = () => {
+    router.push({
+      pathname: "/FAQPage",
+      params: {
+        ...(roleId ? { roleId } : {}),
+        ...(admin_mode ? { admin_mode } : {}),
+      },
+    });
+  };
+
   const requestFAQAuth = (data: FAQ) => {
     setPendingFAQ(data);
     setShowAuthModal(true);
@@ -152,9 +164,33 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={true}>
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
           <View style={styles.searchBarWrap}>
-            <SearchBar placeholder="Search frequently asked questions..." onChangeText={setSearch} />
+            <SearchBar
+              placeholder={categoryId ? "Search questions in this topic..." : "Search topics..."}
+              onChangeText={setSearch}
+            />
           </View>
-          <Text style={[styles.sectionTitle, { color: textPri }]}>Frequently Asked Questions</Text>
+
+          {/* One heading block, one job: say where you are and what to do. */}
+          {categoryId ? (
+            <View style={styles.pageHead}>
+              <TouchableOpacity
+                onPress={goAllCategories}
+                style={styles.backLink}
+                accessibilityRole="link"
+                accessibilityLabel="Back to all FAQ topics"
+              >
+                <Ionicons name="arrow-back" size={16} color={colors.tint2} />
+                <Text style={[styles.backLinkText, { color: colors.tint2 }]}>All topics</Text>
+              </TouchableOpacity>
+              <Text style={[styles.pageTitle, { color: textPri }]}>
+                {categoryName || "Questions"}
+              </Text>
+            </View>
+          ) : (
+            <Text style={[styles.pageIntro, { color: textSec }]}>
+              Pick a topic to see its questions.
+            </Text>
+          )}
 
           {loading && (
             <View style={styles.centered}>
@@ -169,8 +205,9 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
             </View>
           )}
 
-          {!loading && !error && !categoryId && ( isAdmin ? (
-              <AdminFAQCategories
+          {!loading && !error && !categoryId && (
+            canManageFAQ ? (
+              <AdminQuestionCategories
                 procedures={[]}
                 categories={filteredCategories.map((item) => ({
                   category_id: Number(item.id),
@@ -182,7 +219,7 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
                     pathname: "/FAQPage",
                     params: {
                       categoryId: String(category.category_id),
-                      roleId: "2",
+                      roleId: String(me?.role_id ?? roleId),
                       admin_mode: "true",
                     },
                   });
@@ -190,13 +227,15 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
               />
             ) : (
               <UserQuestionCategories
+                flush
+                showHeader={false}
                 categories={filteredCategories}
                 onPressCategory={(category) => {
                   router.push({
                     pathname: "/FAQPage",
                     params: {
                       categoryId: category.id,
-                      roleId: "1",
+                      roleId: String(roleId ?? "1"),
                     },
                   });
                 }}
@@ -217,24 +256,26 @@ const handleCreateFAQ = async (_procId: number, data: { question: string; answer
         </View>
       </ScrollView>
 
-      {/*
-        Rules:
-        - Student -> Chat bubble only
-        - Admin, category list -> Nothing
-        - Admin, inside a category -> Add FAQ
-      */}
-      {isAdmin ? (
+      {canManageFAQ ? (
         categoryId && canAddFaq ? (
           <FloatingButtons
+            roleId={me?.role_id}
+            officeId={me?.office_id}
             isAdmin
             adminIcon="add"
             adminTooltip="Add FAQ"
             onAdminPress={() => setShowFAQModal(true)}
           />
         ) : null
-      ) : (
-        <FloatingButtons activeTab="faq" />
-      )}
+      ) : Number(roleId) === 1 ? (
+        <FloatingButtons
+          activeTab="faq"
+          roleId={roleId}
+          officeId={me?.office_id}
+          isStudent
+        />
+      ) : null}
+
       <FAQModal
         visible={showFAQModal}
         onClose={() => setShowFAQModal(false)}
@@ -279,7 +320,11 @@ const styles = StyleSheet.create({
   searchBarWrap: { marginBottom: 8 },
   desktopContainer: { width: "95%", maxWidth: 1600, alignSelf: "center" },
 
-  sectionTitle: { fontSize: 20, fontWeight: "700", marginBottom: 5, marginTop: 20 },
+  pageHead: { marginTop: 20, marginBottom: 4 },
+  backLink: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 4, marginBottom: 6 },
+  backLinkText: { fontSize: 14, fontWeight: "700" },
+  pageTitle: { fontSize: 24, fontWeight: "700", lineHeight: 30 },
+  pageIntro: { fontSize: 15, lineHeight: 22, marginTop: 18, marginBottom: 14 },
   cardList: { paddingHorizontal: 0, marginTop: 16 },
   centered: { alignItems: "center", paddingVertical: 32, gap: 10 },
   empty: { textAlign: "center", marginTop: 20, fontSize: 14 },

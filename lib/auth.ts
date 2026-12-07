@@ -32,6 +32,7 @@ export async function loginUser(
         success: true,
         token: data.token,
         role_id: data.role_id,
+        office_id: data.office_id ?? null,
       };
 
     }

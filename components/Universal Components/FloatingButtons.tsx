@@ -1,4 +1,8 @@
-import { MaterialIcons } from "@expo/vector-icons";
+
+import {
+  MaterialCommunityIcons,
+  MaterialIcons,
+} from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
   StyleSheet,
@@ -12,35 +16,119 @@ import Tooltip from "./ToolTip";
 
 type FloatingButtonsProps = {
   activeTab?: "procedure" | "faq";
+
   isAdmin?: boolean;
+  isStudent?: boolean;
   chatbotOnly?: boolean;
 
+  // User identification
+  roleId?: number | string;
+  officeId?: number | string;
+
+  // Student actions
   onTrackPress?: () => void;
 
+  // General admin action
   adminIcon?: keyof typeof MaterialIcons.glyphMap;
   adminTooltip?: string;
   onAdminPress?: () => void;
+
+  // Dean admin actions
+  onAddProcedurePress?: () => void;
+  onAddFAQPress?: () => void;
 };
 
 export default function FloatingButtons({
   activeTab,
   isAdmin = false,
+  isStudent = false,
   chatbotOnly = false,
+
+  roleId,
+  officeId,
+
   onTrackPress,
+
   adminIcon,
   adminTooltip,
   onAdminPress,
+
+  onAddProcedurePress,
+  onAddFAQPress,
 }: FloatingButtonsProps) {
   const router = useRouter();
+
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
 
   const isFAQTab = activeTab === "faq";
 
   // =========================================================
-  // ADMIN MODE
-  // If admin props are supplied, show ONE floating button.
+  // DEAN ADMIN MODE
+  // Role ID: 3
+  // Office ID: 2
   // =========================================================
+
+  const isDeanAdmin =
+    Number(roleId) === 3 &&
+    Number(officeId) === 2;
+
+  if (isDeanAdmin) {
+    return (
+      <View style={styles.container}>
+        {/* ADD FAQ */}
+        <View style={styles.wrapper}>
+          <View style={styles.tooltip}>
+            <Tooltip text="Add FAQ" />
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.button,
+              { backgroundColor: theme.tint },
+            ]}
+            onPress={onAddFAQPress}
+            activeOpacity={0.85}
+            disabled={!onAddFAQPress}
+          >
+            <MaterialIcons
+              name="quiz"
+              size={28}
+              color={theme.background}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* ADD PROCEDURE */}
+        <View style={styles.wrapper}>
+          <View style={styles.tooltip}>
+            <Tooltip text="Add Procedure" />
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.button,
+              { backgroundColor: theme.tint },
+            ]}
+            onPress={onAddProcedurePress}
+            activeOpacity={0.85}
+            disabled={!onAddProcedurePress}
+          >
+            <MaterialIcons
+              name="post-add"
+              size={28}
+              color={theme.background}
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  // =========================================================
+  // GENERAL ADMIN MODE
+  // =========================================================
+
   if (isAdmin && adminIcon && onAdminPress) {
     return (
       <View style={styles.container}>
@@ -71,14 +159,24 @@ export default function FloatingButtons({
   }
 
   // =========================================================
-  // STUDENT MODE
+  // STUDENT ACCESS ONLY
+  // Admins and other users cannot see chatbot or tracking.
+  // =========================================================
+
+  if (!isStudent || Number(roleId) !== 1) {
+    return null;
+  }
+
+  // =========================================================
+  // STUDENT CHATBOT
   // =========================================================
 
   const handleChatbotPress = () => {
     router.push("/chatbot");
   };
 
-  if (chatbotOnly) {
+  // FAQ TAB OR CHATBOT-ONLY MODE
+  if (chatbotOnly || isFAQTab) {
     return (
       <View style={styles.container}>
         <View style={styles.wrapper}>
@@ -94,9 +192,9 @@ export default function FloatingButtons({
             onPress={handleChatbotPress}
             activeOpacity={0.85}
           >
-            <MaterialIcons
-              name="chat"
-              size={26}
+            <MaterialCommunityIcons
+              name="robot-outline"
+              size={30}
               color={theme.background}
             />
           </TouchableOpacity>
@@ -105,35 +203,10 @@ export default function FloatingButtons({
     );
   }
 
-  // FAQ TAB → Chat only
-  if (isFAQTab) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.wrapper}>
-          <View style={styles.tooltip}>
-            <Tooltip text="Chat with AI Assistant" />
-          </View>
+  // =========================================================
+  // STUDENT PROCEDURE TAB → CHAT + TRACK DOCUMENT
+  // =========================================================
 
-          <TouchableOpacity
-            style={[
-              styles.button,
-              { backgroundColor: theme.tint2 },
-            ]}
-            onPress={handleChatbotPress}
-            activeOpacity={0.85}
-          >
-            <MaterialIcons
-              name="chat"
-              size={26}
-              color={theme.background}
-            />
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
-  }
-
-  // PROCEDURE TAB → Chat + Track
   return (
     <View style={styles.container}>
       {/* CHATBOT */}
@@ -150,9 +223,9 @@ export default function FloatingButtons({
           onPress={handleChatbotPress}
           activeOpacity={0.85}
         >
-          <MaterialIcons
-            name="chat"
-            size={26}
+          <MaterialCommunityIcons
+            name="robot-outline"
+            size={30}
             color={theme.background}
           />
         </TouchableOpacity>
@@ -171,6 +244,7 @@ export default function FloatingButtons({
           ]}
           onPress={onTrackPress}
           activeOpacity={0.85}
+          disabled={!onTrackPress}
         >
           <MaterialIcons
             name="description"
@@ -182,6 +256,10 @@ export default function FloatingButtons({
     </View>
   );
 }
+
+// =========================================================
+// STYLES
+// =========================================================
 
 const styles = StyleSheet.create({
   container: {

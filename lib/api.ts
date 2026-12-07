@@ -22,6 +22,31 @@ export async function fetchProcedures() {
   return data;
 }
 
+
+// ── Office Procedure Assignments ──────────────────────────────
+export async function fetchOfficeProcedureAssignments() {
+  const token = await getToken();
+
+  const res = await fetch(ENDPOINTS.officeProcedures, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Token ${token}`,
+    },
+  });
+
+  const data = await res.json();
+
+  if (!res.ok) {
+    throw new Error(
+      data?.error || "Failed to fetch office procedures"
+    );
+  }
+
+  return data;
+}
+
+
 // ── FAQs ──────────────────────────────────────────────────────
 export async function fetchFAQs(categoryId?: string) {
   try {
