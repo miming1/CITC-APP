@@ -979,7 +979,6 @@ def get_faq_categories(request):
             "faq_count": Faqs.objects.filter(category=category).count(),
             "can_edit": bool(category.procedure_id)
                         and can_edit_procedure(profile, category.procedure_id),
-            "can_grant": account.user_id in grantable_ids,
         })
     return Response(data)
 
@@ -2320,4 +2319,3 @@ def set_account_active(request, user_id):
         "message": "Account deactivated successfully.",
         "is_active": False,
     })
-
