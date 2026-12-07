@@ -20,7 +20,6 @@ import random
 
 from django.core.paginator import Paginator, EmptyPage
 from django.utils.dateparse import parse_date
-from .audit import record_admin_audit
 
 from django.core.mail import get_connection, send_mail
 from django.conf import settings
