@@ -7,6 +7,7 @@ import "react-native-reanimated";
 
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { AuthProvider } from "../lib/auth-context";
+import "../lib/themeMode"; // light/dark toggle support (must load early)
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -46,8 +47,9 @@ export default function RootLayout() {
          <Stack.Screen name="SearchResults" />
          <Stack.Screen name="ActiveRequests" />
          <Stack.Screen name="SubmissionHistory" />
-         <Stack.Screen name="manage-accounts" />
+         <Stack.Screen name="ManageAccounts" />
          <Stack.Screen name="Notifications" />
+         <Stack.Screen name="TransactionLogs" />
 
         </Stack>
         <StatusBar style="auto" />

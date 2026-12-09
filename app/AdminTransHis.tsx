@@ -1,498 +1,464 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "@react-navigation/native";
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput,
-  TouchableOpacity, useColorScheme,
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useColorScheme,
   useWindowDimensions,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import ActiveRequestModal from '../components/Universal Components/ActiveRequestModal';
-import Header from '../components/Universal Components/Header';
-import { ENDPOINTS } from '../constants/api';
-import { Colors } from '../constants/theme';
-import { useMe } from '../lib/roles';
-import { getStoredToken } from '../lib/tokenStore';
-import { rstyles } from "./ActiveRequests";
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+import Header from "../components/Universal Components/Header";
+import { ENDPOINTS } from "../constants/api";
+import { Colors } from "../constants/theme";
+import { useMe } from "../lib/roles";
+import { getStoredToken } from "../lib/tokenStore";
 
-type FilterOption = 'This Week' | 'This Month' | 'This Year' | 'Custom Date';
-type FinalizedStatus = 'approved' | 'rejected';
+type Tab = "request" | "account" | "content";
+type DateFilter = "all" | "week" | "month" | "year" | "custom";
 
-interface AdminTransaction {
-  req_doc_id: number;
-  document_name: string;
-  reference_code: string;
-  tracking_number: number | null;
-  status: FinalizedStatus;
-  updated_at: string; // ISO date string from backend
-  remarks: string | null;
-  student_name: string | null;
-  student_id_number: number | null;
-  updated_by_name?: string | null; // who approved/rejected it (needs backend support)
+type AuditEntry = {
+  audit_id: number;
+  actor_name: string;
+  actor_role: string;
+  actor_office: string;
+  category: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  object_label: string;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type AuditResponse = {
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  results: AuditEntry[];
+};
+
+const TABS: { label: string; value: Tab }[] = [
+  { label: "Request Transactions", value: "request" },
+  { label: "Account Transactions", value: "account" },
+  { label: "Content Transactions", value: "content" },
+];
+
+const PAGE_SIZE = 25;
+const ALLOWED_ROLES = [3, 4, 5, 6];
+
+function formatDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
 }
 
-const FILTER_OPTIONS: FilterOption[] = ['This Week', 'This Month', 'This Year', 'Custom Date'];
+function titleCase(value?: string | null) {
+  if (!value) return "—";
+  return value.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
-// ─── Screen ───────────────────────────────────────────────────────────────────
+function jsonText(value: unknown) {
+  if (value == null) return "—";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function getDateRange(filter: DateFilter, customDate: string) {
+  if (filter === "all") return {};
+  const now = new Date();
+  const toISODate = (d: Date) => {
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  };
+
+  if (filter === "custom") {
+    return customDate ? { date_from: customDate, date_to: customDate } : {};
+  }
+
+  const start = new Date(now);
+  if (filter === "week") start.setDate(now.getDate() - 7);
+  if (filter === "month") start.setMonth(now.getMonth(), 1);
+  if (filter === "year") start.setMonth(0, 1);
+  start.setHours(0, 0, 0, 0);
+
+  return { date_from: toISODate(start), date_to: toISODate(now) };
+}
 
 export default function AdminTransHis() {
   const { width } = useWindowDimensions();
-
   const isMobile = width < 768;
-
-  const { roleId } = useLocalSearchParams<{
-  roleId?: string;
-}>();
-
-  // Only the Operational Admin (role 2) sees who updated each status.
+  const { roleId } = useLocalSearchParams<{ roleId?: string }>();
   const me = useMe();
-  const isOperationalAdmin = me?.role_id === 2;
+  const role = Number(me?.role_id ?? roleId ?? 0);
+  const authorized = ALLOWED_ROLES.includes(role);
 
-  const colorScheme = useColorScheme() ?? 'light';
-  const theme       = Colors[colorScheme];
-  const isDark      = colorScheme === 'dark';
+  const colorScheme = useColorScheme() ?? "light";
+  const theme = Colors[colorScheme];
+  const isDark = colorScheme === "dark";
 
-  const filterColors = {
-    text: isDark ? "#ffffff" : "#141A73",
-    arrow: isDark ? "#ffffff" : "#141A73",
-  };
-
-  const [data, setData]       = useState<AdminTransaction[]>([]);
+  const [tab, setTab] = useState<Tab>("request");
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [customDate, setCustomDate] = useState("");
+  const [dateModal, setDateModal] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const [search, setSearch]               = useState('');
-  const [activeFilter, setActiveFilter]   = useState<FilterOption | null>(null);
-  const [dropdownOpen, setDropdownOpen]   = useState(false);
-  const [customDateModal, setCustomDateModal] = useState(false);
-  const [customYear,  setCustomYear]  = useState('');
-  const [customMonth, setCustomMonth] = useState('');
-  const [customDay,   setCustomDay]   = useState('');
-  const [appliedCustomDate, setAppliedCustomDate] = useState('');
+  const dateRange = useMemo(
+    () => getDateRange(dateFilter, customDate),
+    [dateFilter, customDate],
+  );
 
-  const [selectedItem, setSelectedItem] = useState<any>(null);
-  const [modalVisible, setModalVisible] = useState(false);
+  const fetchHistory = useCallback(async (showRefresh = false) => {
+    if (!authorized) {
+      setLoading(false);
+      setEntries([]);
+      return;
+    }
 
-  function openModal(item:any){
-    setSelectedItem(item);
-    setModalVisible(true);
-  }
+    if (showRefresh) setRefreshing(true);
+    else setLoading(true);
 
-  function closeModal(){
-    setSelectedItem(null);
-    setModalVisible(false);
-  }
-
-  // ── Fetch ──────────────────────────────────────────────────────────────────
-  const fetchHistory = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const token = await getStoredToken();
-      const res = await fetch(ENDPOINTS.adminTransHistory, {
+      if (!token) throw new Error("Your session has expired. Please log in again.");
+
+      const params = new URLSearchParams({
+        tab,
+        page: String(page),
+        page_size: String(PAGE_SIZE),
+      });
+      if (search.trim()) params.set("search", search.trim());
+      if (dateRange.date_from) params.set("date_from", dateRange.date_from);
+      if (dateRange.date_to) params.set("date_to", dateRange.date_to);
+
+      const response = await fetch(`${ENDPOINTS.adminTransHistory}?${params.toString()}`, {
         headers: { Authorization: `Token ${token}` },
       });
-      if (!res.ok) throw new Error(`Request failed (${res.status})`);
-      const json: any[] = await res.json();
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.error || `Unable to load history (${response.status}).`);
+      }
 
-      // Normalize status casing coming from the backend ("Approved" /
-      // "Rejected") down to the lowercase literal type this screen expects,
-      // so the badge style + label checks below (which compare against
-      // 'approved' / 'rejected') actually match.
-      const normalized: AdminTransaction[] = json.map((item) => ({
-        ...item,
-        status: (item.status ?? '').toLowerCase() as FinalizedStatus,
-      }));
-
-      console.log("Transaction History Response:", normalized);
-      setData(normalized);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load transaction history.');
+      const payload = body as AuditResponse;
+      setEntries(Array.isArray(payload.results) ? payload.results : []);
+      setTotalCount(Number(payload.count || 0));
+      setTotalPages(Math.max(Number(payload.total_pages || 1), 1));
+    } catch (err: any) {
+      setError(err?.message || "Failed to load transaction history.");
+      setEntries([]);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, []);
+  }, [authorized, tab, page, search, dateRange.date_from, dateRange.date_to]);
 
   useFocusEffect(
     useCallback(() => {
       fetchHistory();
-      return () => {
-        setSearch('');
-        setActiveFilter(null);
-        setAppliedCustomDate('');
-        setCustomYear('');
-        setCustomMonth('');
-        setCustomDay('');
-        setDropdownOpen(false);
-        setCustomDateModal(false);
-      };
-    }, [fetchHistory])
+    }, [fetchHistory]),
   );
 
-  // ── Filtering ─────────────────────────────────────────────────────────────
-  const filtered = useMemo(() => {
-    return data.filter((s) => {
-      const dateOnly = s.updated_at?.slice(0, 10) ?? '';
-      const matchesSearch =
-        s.document_name?.toLowerCase().includes(search.toLowerCase()) ||
-        s.reference_code?.includes(search) ||
-        (s.student_name ?? '').toLowerCase().includes(search.toLowerCase()) ||
-        String(s.student_id_number ?? '').includes(search) ||
-        (isOperationalAdmin && (s.updated_by_name ?? '').toLowerCase().includes(search.toLowerCase())) ||
-        dateOnly.includes(search);
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    setPage(1);
+    setExpandedId(null);
+  };
 
-      if (!matchesSearch) return false;
-      if (!activeFilter) return true;
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setPage(1);
+  };
 
-      const submissionDate = new Date(dateOnly);
-      const now = new Date();
+  const applyDate = () => {
+    const [year, month, day] = customDate.split("-").map(Number);
+    const candidate = new Date(year, month - 1, day);
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(customDate)
+      && Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day)
+      && candidate.getFullYear() === year
+      && candidate.getMonth() === month - 1
+      && candidate.getDate() === day;
 
-      if (activeFilter === 'This Week') {
-        const weekAgo = new Date();
-        weekAgo.setDate(now.getDate() - 7);
-        return submissionDate >= weekAgo;
-      }
-      if (activeFilter === 'This Month') {
-        return (
-          submissionDate.getMonth() === now.getMonth() &&
-          submissionDate.getFullYear() === now.getFullYear()
-        );
-      }
-      if (activeFilter === 'This Year') {
-        return submissionDate.getFullYear() === now.getFullYear();
-      }
-      if (activeFilter === 'Custom Date' && appliedCustomDate) {
-        return dateOnly === appliedCustomDate;
-      }
-      return true;
-    });
-  }, [data, search, activeFilter, appliedCustomDate, isOperationalAdmin]);
-
-  function selectFilter(option: FilterOption) {
-    setDropdownOpen(false);
-    if (option === 'Custom Date') {
-      setCustomDateModal(true);
-    } else {
-      setActiveFilter(option);
-      setAppliedCustomDate('');
+    if (!valid) {
+      setError("Enter a valid date in YYYY-MM-DD format.");
+      return;
     }
-  }
+    setError(null);
+    setDateFilter("custom");
+    setPage(1);
+    setDateModal(false);
+  };
 
-  function applyCustomDate() {
-    const formatted = `${customYear}-${customMonth.padStart(2, '0')}-${customDay.padStart(2, '0')}`;
-    setAppliedCustomDate(formatted);
-    setActiveFilter('Custom Date');
-    setCustomDateModal(false);
-  }
+  const chooseDateFilter = (value: DateFilter) => {
+    setDateFilter(value);
+    setPage(1);
+    if (value === "custom") setDateModal(true);
+  };
 
-  function clearFilter() {
-    setActiveFilter(null);
-    setAppliedCustomDate('');
-    setCustomYear('');
-    setCustomMonth('');
-    setCustomDay('');
-  }
+  const surface = isDark ? "#1F2937" : "#FFFFFF";
+  const mutedSurface = isDark ? "#111827" : "#F8FAFC";
+  const accent = theme.tint;
 
-  const filterLabel = activeFilter
-    ? (activeFilter === 'Custom Date' && appliedCustomDate
-        ? `Custom: ${appliedCustomDate}`
-        : activeFilter)
-    : null;
+  if (!authorized) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+        <Header title="Transaction History" roleId={roleId} adminMode="true" />
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={theme.icon} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+      <Header title="Transaction History" roleId={roleId} adminMode="true" />
 
-      <Header
-          title="Transaction History"
-          roleId={roleId as string}
-          adminMode="true"
-          />
+      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <View style={styles.tabRow}>
+          {TABS.map((item) => {
+            const active = tab === item.value;
+            return (
+              <TouchableOpacity
+                key={item.value}
+                onPress={() => changeTab(item.value)}
+                style={[
+                  styles.tab,
+                  { borderColor: theme.border, backgroundColor: active ? accent : surface },
+                ]}
+              >
+                <Text style={{ color: active ? "#FFFFFF" : theme.text, fontWeight: "700", fontSize: 12 }}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={true}>
-
-        {/* ── Search Bar ── */}
-        <View style={[
-          styles.searchRow,
-          { backgroundColor: isDark ? '#1F2937' : '#F8FAFC', borderColor: theme.border },
-        ]}>
-          <View style={[styles.searchIconWrap, { backgroundColor: isDark ? '#172554' : '#DBEAFE' }]}>
-            <Ionicons name="search" size={20} color={isDark ? '#93C5FD' : theme.tint} />
-          </View>
+        <View style={[styles.searchBox, { backgroundColor: mutedSurface, borderColor: theme.border }]}>
+          <Ionicons name="search" size={18} color={theme.icon} />
           <TextInput
-            style={[
-              styles.searchInput,
-              { color: theme.text },
-              Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
-            ]}
-            placeholder={
-              isOperationalAdmin
-                ? "Search by student, form, ref no, updater, or date…"
-                : "Search by student, form, ref no, or date…"
-            }
-            placeholderTextColor={theme.icon}
             value={search}
-            onChangeText={setSearch}
+            onChangeText={changeSearch}
+            placeholder="Search actions, records, or details"
+            placeholderTextColor={theme.icon}
+            style={[styles.searchInput, { color: theme.text }, Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : null]}
+            autoCapitalize="none"
           />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch('')} activeOpacity={0.7} style={styles.searchClearBtn}>
-              <Ionicons name="close-circle" size={22} color={isDark ? '#93C5FD' : theme.icon} />
+          {!!search && (
+            <TouchableOpacity onPress={() => changeSearch("")}>
+              <Ionicons name="close-circle" size={19} color={theme.icon} />
             </TouchableOpacity>
           )}
         </View>
 
-        {/* ── Filter Row ── */}
-        <View style={styles.filterRow}>
-          <TouchableOpacity
-            style={[styles.filterBtn, { backgroundColor: theme.background, borderColor: theme.border, borderWidth: 1 }]}
-            onPress={() => setDropdownOpen((prev) => !prev)}
-          >
-            <Text style={[styles.filterBtnText, { color: filterColors.text }]}>Filter by Date</Text>
-            <Text style={[styles.filterBtnText, { color: filterColors.arrow }]}>{dropdownOpen ? "∧" : "∨"}</Text>
+        <View style={styles.filterWrap}>
+          {([
+            ["all", "All"],
+            ["week", "This Week"],
+            ["month", "This Month"],
+            ["year", "This Year"],
+            ["custom", "Custom Date"],
+          ] as [DateFilter, string][]).map(([value, label]) => (
+            <TouchableOpacity
+              key={value}
+              onPress={() => chooseDateFilter(value)}
+              style={[
+                styles.filterChip,
+                { borderColor: theme.border, backgroundColor: dateFilter === value ? accent : surface },
+              ]}
+            >
+              <Text style={{ color: dateFilter === value ? "#FFFFFF" : theme.text, fontSize: 11, fontWeight: "600" }}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <View style={styles.resultHeader}>
+          <Text style={{ color: theme.text, fontWeight: "700" }}>
+            {TABS.find((item) => item.value === tab)?.label}
+          </Text>
+          <TouchableOpacity onPress={() => fetchHistory(true)} style={styles.refresh}>
+            <Ionicons name="refresh" size={17} color={accent} />
+            <Text style={{ color: accent, fontWeight: "600", fontSize: 12 }}>
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* ── Active Filter Pill ── */}
-        <View style={styles.filterLabelRow}>
-          <Text style={[styles.filterLabel, { color: theme.icon }]}>Filtered by:</Text>
-          {filterLabel ? (
-            <View style={[styles.filterPill, { backgroundColor: theme.border }]}>
-              <Text style={[styles.filterPillText, { color: theme.tint2 }]}>{filterLabel}</Text>
-              <TouchableOpacity onPress={clearFilter} hitSlop={8} style={styles.filterPillClose}>
-                <Ionicons name="close" size={13} color={theme.tint2} />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <Text style={[styles.filterLabelBold, { color: theme.tint2 }]}>All Transactions</Text>
-          )}
-        </View>
-
-        {/* ── Loading / Error States ── */}
-        {loading && (
-          <View style={styles.centerBlock}>
-            <ActivityIndicator size="small" color={theme.tint} />
-            <Text style={[styles.empty, { color: theme.icon }]}>Loading transaction history…</Text>
+        {loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={accent} />
+            <Text style={[styles.message, { color: theme.icon }]}>Loading your transactions…</Text>
           </View>
-        )}
-
-        {!loading && error && (
-          <View style={styles.centerBlock}>
-            <Text style={[styles.empty, { color: '#991b1b' }]}>{error}</Text>
-            <TouchableOpacity onPress={fetchHistory} style={[styles.retryBtn, { borderColor: theme.tint }]}>
-              <Text style={{ color: theme.tint, fontWeight: '600' }}>Retry</Text>
+        ) : error ? (
+          <View style={styles.center}>
+            <Text style={[styles.message, { color: "#B91C1C" }]}>{error}</Text>
+            <TouchableOpacity onPress={() => fetchHistory()} style={[styles.retry, { borderColor: accent }]}>
+              <Text style={{ color: accent, fontWeight: "700" }}>Try Again</Text>
             </TouchableOpacity>
           </View>
-        )}
-
-        {!loading && !error && (
+        ) : entries.length === 0 ? (
+          <View style={styles.center}>
+            <Ionicons name="file-tray-outline" size={34} color={theme.icon} />
+            <Text style={[styles.message, { color: theme.icon }]}>No transactions found.</Text>
+          </View>
+        ) : (
           <>
-            {/* ── Table Header ── */}
-            <View style={styles.tableHeader}>
-              <Text style={[styles.tableHeaderText, { flex: 2, color: theme.icon }]}>Student</Text>
-              <Text style={[styles.tableHeaderText, { flex: 2, color: theme.icon }]}>Form Name</Text>
-              <Text style={[styles.tableHeaderText, { flex: 1.5, color: theme.icon }]}>Ref No.</Text>
-              {isOperationalAdmin && (
-                <Text style={[styles.tableHeaderText, { flex: 1.6, color: theme.icon }]}>Updated By</Text>
-              )}
-              <Text style={[styles.tableHeaderText, { flex: 1.2, color: theme.icon }]}>Date</Text>
-              <Text style={[styles.tableHeaderText, styles.statusHeaderText, { flex: 1.3, color: theme.icon }]}>Status</Text>
+            {entries.map((entry) => {
+              const expanded = expandedId === entry.audit_id;
+              return (
+                <View key={entry.audit_id} style={[styles.entry, { backgroundColor: surface, borderColor: theme.border }]}>
+                  <TouchableOpacity
+                    onPress={() => setExpandedId(expanded ? null : entry.audit_id)}
+                    style={styles.entryHead}
+                    activeOpacity={0.75}
+                  >
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={[styles.entryTitle, { color: theme.text }]} numberOfLines={2}>
+                        {entry.object_label || entry.object_type || "Administrative action"}
+                      </Text>
+                      <Text style={{ color: theme.icon, fontSize: 12 }}>
+                        {titleCase(entry.action)} · {titleCase(entry.category)}
+                      </Text>
+                      <Text style={{ color: theme.icon, fontSize: 11 }}>{formatDate(entry.created_at)}</Text>
+                    </View>
+                    <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={19} color={theme.icon} />
+                  </TouchableOpacity>
+
+                  {expanded && (
+                    <View style={[styles.details, { borderTopColor: theme.border }]}>
+                      <Detail label="Action" value={titleCase(entry.action)} color={theme} />
+                      <Detail label="Category" value={titleCase(entry.category)} color={theme} />
+                      <Detail label="Affected record" value={`${entry.object_type} #${entry.object_id || "—"}`} color={theme} />
+                      <Detail label="Date and time" value={formatDate(entry.created_at)} color={theme} />
+                      <Detail label="Before" value={jsonText(entry.before_data)} color={theme} />
+                      <Detail label="After" value={jsonText(entry.after_data)} color={theme} />
+                      <Detail label="Additional details" value={jsonText(entry.details)} color={theme} />
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+
+            <View style={styles.pagination}>
+              <Text style={{ color: theme.icon, fontSize: 12 }}>
+                {totalCount} record(s) · Page {page} of {totalPages}
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TouchableOpacity
+                  disabled={page <= 1}
+                  onPress={() => setPage((p) => Math.max(1, p - 1))}
+                  style={[styles.pageButton, { borderColor: theme.border, opacity: page <= 1 ? 0.4 : 1 }]}
+                >
+                  <Text style={{ color: theme.text }}>Previous</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={page >= totalPages}
+                  onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  style={[styles.pageButton, { borderColor: theme.border, opacity: page >= totalPages ? 0.4 : 1 }]}
+                >
+                  <Text style={{ color: theme.text }}>Next</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-
-            {/* ── Table Rows ── */}
-            {filtered.map((item) => (
-              <TouchableOpacity
-                key={item.req_doc_id}
-                activeOpacity={0.7}
-                onPress={() => openModal(item)}
-                style={[
-                  styles.tableRow,
-                  {
-                    backgroundColor: theme.background,
-                    borderColor: theme.border,
-                  }
-                ]}
-              >
-                <View style={{ flex: 2 }}>
-                  <Text style={[styles.tableCell, { color: theme.text, fontWeight: '600' }]}>
-                    {item.student_id_number ?? '—'}
-                  </Text>
-                  <Text style={[styles.tableCell, { color: theme.icon, fontSize: 11 }]}>
-                    {item.student_name ?? '—'}
-                  </Text>
-                </View>
-                <Text style={[styles.tableCell, { flex: 2, color: theme.text }]}>{item.document_name}</Text>
-                <Text style={[styles.tableCell, { flex: 1.5, color: theme.text }]}>{item.reference_code}</Text>
-                {isOperationalAdmin && (
-                  <Text style={[styles.tableCell, { flex: 1.6, color: theme.text }]} numberOfLines={2}>
-                    {item.updated_by_name ?? '—'}
-                  </Text>
-                )}
-                <Text style={[styles.tableCell, { flex: 1.2, color: theme.text }]}>{item.updated_at?.slice(0, 10)}</Text>
-                <View style={styles.statusCell}>
-                  <View style={[
-                    styles.statusBadge,
-                    item.status === 'approved' && styles.statusApproved,
-                    item.status === 'rejected'  && styles.statusRejected,
-                  ]}>
-                    <Text style={[
-                      styles.statusText,
-                      item.status === 'approved' && styles.statusTextApproved,
-                      item.status === 'rejected'  && styles.statusTextRejected,
-                    ]}>
-                      {item.status === 'approved' ? 'Approved' : 'Rejected'}
-                    </Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
-
-            {filtered.length === 0 && (
-              <Text style={[styles.empty, { color: theme.icon }]}>No transactions found.</Text>
-            )}
           </>
         )}
-
       </ScrollView>
-      {/* ── Dropdown Overlay ── */}
-      {dropdownOpen && (
-        <Pressable style={styles.dropdownOverlay} onPress={() => setDropdownOpen(false)}>
-          <View style={[styles.dropdown, { backgroundColor: theme.background, borderColor: theme.border }]}>
-            {FILTER_OPTIONS.map((opt) => (
-              <TouchableOpacity key={opt} style={styles.dropdownItem} onPress={() => selectFilter(opt)}>
-                <Text style={[
-                  styles.dropdownText,
-                  { color: isDark ? "#ffffff" : "#141A73" },
-                  activeFilter === opt && { color: theme.tint2, fontWeight: '700' },
-                ]}>
-                  {opt}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Pressable>
-      )}
 
-      {/* ── Custom Date Modal ── */}
-      <Modal visible={customDateModal} transparent animationType="fade" onRequestClose={() => setCustomDateModal(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-          <Pressable style={styles.modalOverlay} onPress={() => setCustomDateModal(false)}>
-            <Pressable style={[styles.modalCard, { backgroundColor: theme.background }]} onPress={(e) => e.stopPropagation()}>
-              <Text style={[styles.modalTitle, { color: theme.tint }]}>Enter Custom Date</Text>
-              <View style={[styles.modalDivider, { backgroundColor: theme.border }]} />
-              <View style={styles.dateRow}>
-                <TextInput
-                  style={[styles.dateInput, styles.dateInputYear, { color: theme.tint, borderBottomColor: theme.tint }]}
-                  placeholder="YYYY" placeholderTextColor={theme.icon}
-                  value={customYear} onChangeText={setCustomYear} keyboardType="numeric" maxLength={4}
-                />
-                <Text style={[styles.dateSep, { color: theme.tint }]}>/</Text>
-                <TextInput
-                  style={[styles.dateInput, styles.dateInputShort, { color: theme.tint, borderBottomColor: theme.tint }]}
-                  placeholder="MM" placeholderTextColor={theme.icon}
-                  value={customMonth} onChangeText={setCustomMonth} keyboardType="numeric" maxLength={2}
-                />
-                <Text style={[styles.dateSep, { color: theme.tint }]}>/</Text>
-                <TextInput
-                  style={[styles.dateInput, styles.dateInputShort, { color: theme.tint, borderBottomColor: theme.tint }]}
-                  placeholder="DD" placeholderTextColor={theme.icon}
-                  value={customDay} onChangeText={setCustomDay} keyboardType="numeric" maxLength={2}
-                />
-              </View>
-              <TouchableOpacity style={[styles.modalBtn, { backgroundColor: theme.tint }]} onPress={applyCustomDate}>
-                <Text style={styles.modalBtnText}>Apply</Text>
+      <Modal visible={dateModal} transparent animationType="fade" onRequestClose={() => setDateModal(false)}>
+        <Pressable style={styles.overlay} onPress={() => setDateModal(false)}>
+          <Pressable onPress={(event) => event.stopPropagation()} style={[styles.modal, { backgroundColor: surface }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Choose a date</Text>
+            <TextInput
+              value={customDate}
+              onChangeText={setCustomDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={theme.icon}
+              style={[styles.dateInput, { color: theme.text, borderColor: theme.border }]}
+              autoCapitalize="none"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity onPress={() => setDateModal(false)}>
+                <Text style={{ color: theme.icon }}>Cancel</Text>
               </TouchableOpacity>
-            </Pressable>
+              <TouchableOpacity onPress={applyDate}>
+                <Text style={{ color: accent, fontWeight: "700" }}>Apply</Text>
+              </TouchableOpacity>
+            </View>
           </Pressable>
-        </KeyboardAvoidingView>
+        </Pressable>
       </Modal>
-      <ActiveRequestModal
-        modalVisible={modalVisible}
-        closeModal={closeModal}
-        selectedItem={selectedItem}
-        isAdmin={true}
-        isHistory={true}
-        isMobile={isMobile}
-        colors={theme}
-        colorScheme={colorScheme}
-        styles={rstyles}
-        remarks={selectedItem?.remarks ?? ""}
-        setRemarks={() => {}}
-        remarksFocused={false}
-        setRemarksFocused={() => {}}
-        selectedStatus={null}
-        setSelectedStatus={() => {}}
-        handleUpdateStatus={() => {}}
-        formatYearLevel={(year)=>{
-            return year ? `Year ${year}` : "N/A";
-        }}
-
-      />
-
     </SafeAreaView>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
+function Detail({ label, value, color }: { label: string; value: string; color: typeof Colors.light }) {
+  return (
+    <View style={{ gap: 3 }}>
+      <Text style={{ color: color.icon, fontSize: 11, fontWeight: "700" }}>{label}</Text>
+      <Text selectable style={{ color: color.text, fontSize: 12 }}>{value}</Text>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1 },
-  scroll: { paddingHorizontal: 16, paddingBottom: 120, paddingTop: 16 },
-  searchRow: {
-    flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 18,
-    paddingHorizontal: 14, paddingVertical: 5, marginTop: 3, marginBottom: 12,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 }, elevation: 2,
-  },
-  searchIconWrap: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
-  searchInput:    { flex: 1, fontSize: 15, fontWeight: '500', paddingVertical: 0 },
-  searchClearBtn: { marginLeft: 8 },
-  filterRow:     { alignItems: 'flex-end', marginBottom: 4 },
-  filterBtn:     { flexDirection: 'row', alignItems: 'center', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, gap: 6 },
-  filterBtnText: { fontSize: 14, fontWeight: '500' },
-  filterLabelRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  filterLabel:   { fontSize: 12 },
-  filterLabelBold: { fontWeight: '700' },
-  filterPill: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, paddingLeft: 12, paddingRight: 6, paddingVertical: 4, gap: 6 },
-  filterPillText:  { fontSize: 12, fontWeight: '700' },
-  filterPillClose: { padding: 2 },
-  dropdownOverlay: { position: 'absolute', top: 38, left: 0, right: 0, bottom: 0 },
-  dropdown: {
-    position: 'absolute', top: 140, right: 16, borderRadius: 10, borderWidth: 1, minWidth: 150,
-    elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8,
-  },
-  dropdownItem: { paddingVertical: 12, paddingHorizontal: 16 },
-  dropdownText: { fontSize: 13, fontWeight: '500' },
-  tableHeader:     { flexDirection: 'row', paddingVertical: 6, paddingHorizontal: 12, marginBottom: 4 },
-  tableHeaderText: { fontSize: 12, fontWeight: '600' },
-  statusHeaderText: { textAlign: 'center' },
-  tableRow: {
-    flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderWidth: 1,
-    paddingVertical: 14, paddingHorizontal: 12, marginBottom: 10,
-  },
-  tableCell: { fontSize: 12 },
-  statusCell:          { flex: 1.3, alignItems: 'center', justifyContent: 'center' },
-  statusBadge:         { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
-  statusApproved:     { backgroundColor: '#d1fae5' },
-  statusRejected:      { backgroundColor: '#fee2e2' },
-  statusText:          { fontSize: 11, fontWeight: '600', textAlign: 'center' },
-  statusTextApproved: { color: '#065f46' },
-  statusTextRejected:  { color: '#991b1b' },
-  empty: { textAlign: 'center', marginTop: 12, fontSize: 13 },
-  centerBlock: { alignItems: 'center', marginTop: 30, gap: 10 },
-  retryBtn: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 8 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'center', alignItems: 'center' },
-  modalCard:    { borderRadius: 16, padding: 28, width: '80%', maxWidth: 360, alignItems: 'center', elevation: 8 },
-  modalTitle:   { fontSize: 17, fontWeight: '600', marginBottom: 12 },
-  modalDivider: { width: '100%', height: 1, marginBottom: 24 },
-  dateRow:      { flexDirection: 'row', alignItems: 'center', width: '100%', marginBottom: 28, gap: 6 },
-  dateInput:    { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, borderBottomWidth: 1.5, fontSize: 20, textAlign: 'center', paddingVertical: 4 },
-  dateInputYear:  { flexGrow: 1.3 },
-  dateInputShort: { flexGrow: 1 },
-  dateSep:      { fontSize: 20, fontWeight: '300', flexShrink: 0 },
-  modalBtn:     { borderRadius: 12, paddingVertical: 12, paddingHorizontal: 40 },
-  modalBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  safe: { flex: 1 },
+  page: { padding: 16, paddingBottom: 48, gap: 12 },
+  tabRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tab: { borderWidth: 1, borderRadius: 22, paddingVertical: 9, paddingHorizontal: 13 },
+  searchBox: { flexDirection: "row", alignItems: "center", gap: 9, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 2 },
+  filterWrap: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  filterChip: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 10, paddingVertical: 7 },
+  resultHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 3 },
+  refresh: { flexDirection: "row", alignItems: "center", gap: 5, padding: 5 },
+  entry: { borderWidth: 1, borderRadius: 13, overflow: "hidden" },
+  entryHead: { flexDirection: "row", alignItems: "center", gap: 10, padding: 13 },
+  entryTitle: { fontSize: 14, fontWeight: "700" },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 13, gap: 11 },
+  center: { alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 36, paddingHorizontal: 20 },
+  message: { fontSize: 13, textAlign: "center" },
+  retry: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 16, paddingVertical: 8 },
+  pagination: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 8 },
+  pageButton: { borderWidth: 1, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 11 },
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", alignItems: "center", padding: 20 },
+  modal: { width: "100%", maxWidth: 360, borderRadius: 15, padding: 20, gap: 15 },
+  modalTitle: { fontSize: 17, fontWeight: "700" },
+  dateInput: { borderWidth: 1, borderRadius: 9, padding: 11, fontSize: 15 },
+  modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 22, paddingTop: 5 },
 });

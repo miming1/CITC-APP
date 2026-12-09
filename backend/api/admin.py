@@ -2,8 +2,8 @@
 from django.contrib import admin
 from django.contrib.auth.models import User
 from django.contrib.auth.admin import UserAdmin
-from django.db.models.signals import post_save
-from django.dispatch import receiver
+#from django.db.models.signals import post_save
+#from django.dispatch import receiver
 
 from .forms import (
     CustomUserChangeForm,
@@ -128,7 +128,7 @@ class CustomUserAdmin(UserAdmin):
 admin.site.unregister(User)
 admin.site.register(User, CustomUserAdmin)
 
-
+'''
 # ======================================
 # SIGNAL
 # ======================================
@@ -136,46 +136,47 @@ admin.site.register(User, CustomUserAdmin)
 @receiver(post_save, sender=User)
 def create_or_update_user_profile(sender, instance, created, **kwargs):
 
-    # 1. Skip Django Superadmin accounts.
-    # They do not require a CITC-APP Users profile.
-    if instance.is_superuser:
-        return
+# 1. Skip Django Superadmin accounts.
+# They do not require a CITC-APP Users profile.
+if instance.is_superuser:
+    return
 
-    # 2. Normalize the username and email.
-    username = instance.username.strip()
-    email = instance.email.strip() if instance.email else None
+# 2. Normalize the username and email.
+username = instance.username.strip()
+email = instance.email.strip() if instance.email else None
 
-    if email == "":
-        email = None
+if email == "":
+    email = None
 
-    # 3. Normal CITC-APP accounts must use numeric usernames.
-    # The username serves as the personnel/student ID number.
-    if not username.isdigit():
-        raise ValueError(
-            "CITC-APP application users must have a numeric username "
-            "matching their ID number. Django Superadmins are exempt."
-        )
-
-    id_number = int(username)
-
-    # 4. Create the profile if it does not exist.
-    # Otherwise, update its ID number and email.
-    profile, profile_created = Users.objects.get_or_create(
-        auth_user=instance,
-        defaults={
-            "id_number": id_number,
-            "email": email,
-        },
+# 3. Normal CITC-APP accounts must use numeric usernames.
+# The username serves as the personnel/student ID number.
+if not username.isdigit():
+    raise ValueError(
+        "CITC-APP application users must have a numeric username "
+        "matching their ID number. Django Superadmins are exempt."
     )
 
-    if not profile_created:
+id_number = int(username)
 
-        profile.id_number = id_number
-        profile.email = email
+# 4. Create the profile if it does not exist.
+# Otherwise, update its ID number and email.
+profile, profile_created = Users.objects.get_or_create(
+    auth_user=instance,
+    defaults={
+        "id_number": id_number,
+        "email": email,
+    },
+)
 
-        profile.save(
-            update_fields=[
-                "id_number",
-                "email",
-            ]
-        )
+if not profile_created:
+
+    profile.id_number = id_number
+    profile.email = email
+
+    profile.save(
+        update_fields=[
+            "id_number",
+            "email",
+        ]
+    )
+'''

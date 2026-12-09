@@ -1,3 +1,4 @@
+import json
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import make_password
@@ -9,6 +10,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework import status
 
 from .models  import Requests
+from .models import AdminAuditLog
 from django.utils import timezone
 from datetime import timedelta
 from django.db.models import Q
@@ -16,8 +18,20 @@ from django.db import transaction
 import uuid
 import random
 
+from django.core.paginator import Paginator, EmptyPage
+from django.utils.dateparse import parse_date
+
 from django.core.mail import get_connection, send_mail
 from django.conf import settings
+
+from .permissions import (
+    grant_targets,
+    DEAN,
+    has_perm,
+    TRACKING_UPDATE,
+    TRACKING_VIEW_ASSIGNED,
+    apply_permission_changes,
+)
 
 from .models import (
     OfficeProcedures,
@@ -33,7 +47,9 @@ from .models import (
     RequestDocuments,
     Users,
     Roles,
-    Notifications
+    Notifications,
+    AccountDeactivationRequests,
+    AdminAuditLog,
 )
 
 from .serializers import (
@@ -56,7 +72,7 @@ def is_office_user(profile):
 
 import re
 
-OPERATIONAL, DEAN, CHAIR, STAFF, FACULTY = 2, 3, 4, 5, 6
+STUDENT, OPERATIONAL, DEAN, CHAIR, STAFF, FACULTY = 1, 2, 3, 4, 5, 6
 
 
 def _profile(request):
@@ -75,9 +91,125 @@ def deny(msg="Not allowed."):
     return Response({"error": msg}, status=403)
 
 
+def _audit_payload(row):
+    return {
+        "audit_id": row.audit_id,
+        "actor_name": row.actor_name or "Former / unavailable administrator",
+        "actor_role": row.actor_role or "—",
+        "actor_office": row.actor_office or "—",
+        "category": row.category,
+        "action": row.action,
+        "object_type": row.object_type,
+        "object_id": row.object_id,
+        "object_label": row.object_label,
+        "before_data": row.before_data,
+        "after_data": row.after_data,
+        "details": row.details,
+        "created_at": row.created_at,
+    }
+
+
+def _filtered_audit_queryset(request):
+    qs = AdminAuditLog.objects.all().order_by(
+        "-created_at", "-audit_id"
+    )
+
+    date_from = request.query_params.get("date_from")
+    date_to = request.query_params.get("date_to")
+    search = (request.query_params.get("search") or "").strip()
+    category = (request.query_params.get("category") or "").strip()
+
+    if date_from:
+        parsed_from = parse_date(date_from)
+        if not parsed_from:
+            raise ValueError("date_from must use YYYY-MM-DD format")
+        qs = qs.filter(created_at__date__gte=parsed_from)
+
+    if date_to:
+        parsed_to = parse_date(date_to)
+        if not parsed_to:
+            raise ValueError("date_to must use YYYY-MM-DD format")
+        qs = qs.filter(created_at__date__lte=parsed_to)
+
+    if category in {"request", "account", "content"}:
+        qs = qs.filter(category=category)
+
+    if search:
+        qs = qs.filter(
+            Q(actor_name__icontains=search)
+            | Q(actor_role__icontains=search)
+            | Q(actor_office__icontains=search)
+            | Q(action__icontains=search)
+            | Q(object_type__icontains=search)
+            | Q(object_id__icontains=search)
+            | Q(object_label__icontains=search)
+        )
+
+    return qs
+
+
+def _audit_page(request, queryset):
+    try:
+        page_number = max(int(request.query_params.get("page", 1)), 1)
+        page_size = min(
+            max(int(request.query_params.get("page_size", 25)), 1),
+            100
+        )
+    except (TypeError, ValueError):
+        return Response(
+            {"error": "Invalid pagination values."},
+            status=400
+        )
+
+    paginator = Paginator(queryset, page_size)
+
+    try:
+        page_obj = paginator.page(page_number)
+    except EmptyPage:
+        page_obj = paginator.page(paginator.num_pages or 1)
+
+    return Response({
+        "count": paginator.count,
+        "page": page_obj.number,
+        "page_size": page_size,
+        "total_pages": paginator.num_pages,
+        "results": [
+            _audit_payload(row)
+            for row in page_obj.object_list
+        ],
+    })
+
+def record_admin_audit(
+    actor,
+    category,
+    action,
+    object_type,
+    object_id=None,
+    object_label="",
+    before_data=None,
+    after_data=None,
+    details=None,
+):
+    if not actor:
+        raise ValueError("An authenticated administrator is required.")
+
+    return AdminAuditLog.objects.create(
+        actor=actor,
+        actor_name=f"{actor.first_name} {actor.last_name}".strip(),
+        actor_role=actor.role.role_name if actor.role else "",
+        actor_office=actor.office.office_name if actor.office else "",
+        category=category,
+        action=action,
+        object_type=object_type,
+        object_id=str(object_id or ""),
+        object_label=str(object_label or ""),
+        before_data=before_data,
+        after_data=after_data,
+        details=details,
+    )
 
 DEAN_OFFICE = "Dean's Office"
-DEAN_OFFICE_ID = 1
+DEAN_OFFICE_ID = 2
 
 
 def in_deans_office(p):
@@ -615,7 +747,18 @@ def create_full_process(request):
         procedure=procedure,
     )
 
-
+    record_admin_audit(
+        actor=profile,
+        category="content",
+        action="procedure_created",
+        object_type="procedure",
+        object_id=procedure.procedure_id,
+        object_label=procedure.procedure_name,
+        after_data={
+            "procedure_name": procedure.procedure_name,
+            "description": procedure.description,
+        },
+    )
 
     return Response(
         {
@@ -645,6 +788,12 @@ def update_full_process(request, procedure_id):
 
     try:
         procedure = Procedures.objects.get(procedure_id=procedure_id)
+
+        before_procedure = {
+            "procedure_name": procedure.procedure_name,
+            "description": procedure.description,
+        }
+
     except Procedures.DoesNotExist:
         return Response({"error": "Procedure not found"}, status=404)
 
@@ -811,6 +960,19 @@ def update_full_process(request, procedure_id):
         step_id__in=incoming_step_ids
     ).delete()
 
+    record_admin_audit(
+        actor=profile,
+        category="content",
+        action="procedure_updated",
+        object_type="procedure",
+        object_id=procedure.procedure_id,
+        object_label=procedure.procedure_name,
+        before_data=before_procedure,
+        after_data={
+            "procedure_name": procedure.procedure_name,
+            "description": procedure.description,
+        },
+    )
 
     return Response(
         {
@@ -839,6 +1001,13 @@ def delete_full_process(request, procedure_id):
         procedure = Procedures.objects.get(
             procedure_id=procedure_id
         )
+
+        deleted_procedure = {
+            "procedure_name": procedure.procedure_name,
+            "description": procedure.description,
+        }
+
+        deleted_procedure_name = procedure.procedure_name
     except Procedures.DoesNotExist:
         return Response({"error": "Procedure not found"}, status=404)
 
@@ -874,6 +1043,15 @@ def delete_full_process(request, procedure_id):
 
     procedure.delete()
 
+    record_admin_audit(
+        actor=profile,
+        category="content",
+        action="procedure_deleted",
+        object_type="procedure",
+        object_id=procedure_id,
+        object_label=deleted_procedure_name,
+        before_data=deleted_procedure,
+    )
 
     return Response(
         {
@@ -975,6 +1153,7 @@ def get_faq_categories(request):
             "faq_count": Faqs.objects.filter(category=category).count(),
             "can_edit": bool(category.procedure_id)
                         and can_edit_procedure(profile, category.procedure_id),
+            # "can_grant": account.user_id in grantable_ids,
         })
     return Response(data)
 
@@ -1025,7 +1204,25 @@ def create_faq(request):
     serializer = FAQSerializer(data=data)
     if serializer.is_valid():
         serializer.save()
+
+        faq = serializer.instance
+
+        record_admin_audit(
+            actor=profile,
+            category="content",
+            action="faq_created",
+            object_type="faq",
+            object_id=faq.faq_id,
+            object_label=faq.question,
+            after_data={
+                "question": faq.question,
+                "answer": faq.answer,
+                "category_id": faq.category_id,
+            },
+        )
+
         return Response(serializer.data, status=201)
+
     return Response(serializer.errors, status=400)
 
 
@@ -1039,10 +1236,37 @@ def update_faq(request, pk):
     pid = faq.category.procedure_id if faq.category else None
     if not profile or not pid or not can_edit_procedure(profile, pid):
         return deny()
+
+    before_faq = {
+        "question": faq.question,
+        "answer": faq.answer,
+        "category_id": faq.category_id,
+    }
+
     serializer = FAQSerializer(faq, data=request.data, partial=True)
+
     if serializer.is_valid():
         serializer.save()
+
+        faq = serializer.instance
+
+        record_admin_audit(
+            actor=profile,
+            category="content",
+            action="faq_updated",
+            object_type="faq",
+            object_id=faq.faq_id,
+            object_label=faq.question,
+            before_data=before_faq,
+            after_data={
+                "question": faq.question,
+                "answer": faq.answer,
+                "category_id": faq.category_id,
+            },
+        )
+
         return Response(serializer.data)
+
     return Response(serializer.errors, status=400)
 
 
@@ -1056,7 +1280,28 @@ def delete_faq(request, pk):
     pid = faq.category.procedure_id if faq.category else None
     if not profile or not pid or not can_edit_procedure(profile, pid):
         return deny()
+
+    faq_id = faq.faq_id
+    faq_question = faq.question
+    faq_answer = faq.answer
+    faq_category_id = faq.category_id
+
     faq.delete()
+
+    record_admin_audit(
+        actor=profile,
+        category="content",
+        action="faq_deleted",
+        object_type="faq",
+        object_id=faq_id,
+        object_label=faq_question,
+        before_data={
+            "question": faq_question,
+            "answer": faq_answer,
+            "category_id": faq_category_id,
+        },
+    )
+
     return Response(status=204)
 
 
@@ -1168,16 +1413,18 @@ def track_requests(request):
         RequestSerializer(requests, many=True).data
     )
 
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def active_requests(request):
     profile = _profile(request)
+
     if not profile:
         return Response({"error": "Profile not found"}, status=404)
 
     cutoff = timezone.now() - timedelta(days=7)
 
-    if role_of(profile) == 1:
+    if role_of(profile) == STUDENT:
         requests = (
             Requests.objects
             .filter(user=profile)
@@ -1187,12 +1434,21 @@ def active_requests(request):
         )
     else:
         docs = ProcedureDocuments.objects.all()
+
         if not handles_all_requests(profile):
             docs = docs.filter(office_id=profile.office_id)
-        allowed_documents = docs.values_list("document_id", flat=True)
+
+        allowed_documents = docs.values_list(
+            "document_id",
+            flat=True
+        )
+
         requests = (
             Requests.objects
-            .filter(requestdocuments__document_id__in=allowed_documents)
+            .filter(
+                requestdocuments__document_id__in=allowed_documents,
+                requestdocuments__archived=False,
+            )
             .select_related("procedure", "user")
             .prefetch_related("requestdocuments_set")
             .order_by("-created_at")
@@ -1200,18 +1456,28 @@ def active_requests(request):
         )
 
     active = []
+
     for req in requests:
-        req_doc = req.requestdocuments_set.first()
-        if not req_doc:
-            continue
-        st = (req_doc.status or "").lower()
-        if st == "pending":
-            active.append(req)
-        elif st == "rejected" and req_doc.updated_at >= cutoff:
+
+        active_docs = req.requestdocuments_set.filter(
+            archived=False
+        )
+
+        has_pending = active_docs.filter(
+            status__iexact="pending"
+        ).exists()
+
+        has_recent_rejection = active_docs.filter(
+            status__iexact="rejected",
+            updated_at__gte=cutoff
+        ).exists()
+
+        if has_pending or has_recent_rejection:
             active.append(req)
 
-    return Response(ActiveRequestSerializer(active, many=True).data)
-
+    return Response(
+        ActiveRequestSerializer(active, many=True).data
+    )
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -1262,6 +1528,11 @@ def update_request_status(request, request_id):
     ).exists():
         return deny("This document belongs to another office.")
 
+    before = {
+        "status": req_doc.status,
+        "remarks": req_doc.remarks,
+    }
+
     new_status = (request.data.get("status") or "").strip().lower()
     remarks = request.data.get("remarks")
 
@@ -1291,6 +1562,35 @@ def update_request_status(request, request_id):
     req_doc.updated_by_id_snapshot = profile.id_number
     req_doc.updated_at = now
     req_doc.save()
+        
+    doc_name = (
+        req_doc.document.document_name if req_doc.document
+        else req_doc.document_name_snapshot or "Request document"
+    )
+
+    record_admin_audit(
+        actor=profile,
+        category="request",
+        action="request_status_updated",
+        object_type="request_document",
+        object_id=req_doc.req_doc_id,
+        object_label=doc_name,
+        before_data=before,
+        after_data={
+            "status": req_doc.status,
+            "remarks": req_doc.remarks,
+        },
+        details={
+            "request_id": req_doc.request_id,
+            "reference_code": req_doc.reference_code,
+            "tracking_number": req_doc.tracking_number,
+            "student_id_number": (
+                req_doc.request.user.id_number
+                if req_doc.request and req_doc.request.user
+                else None
+            ),
+        },
+    )
 
     student = req_doc.request.user if req_doc.request else None
     if student:
@@ -1610,76 +1910,201 @@ def user_submission_history(request):
 # =========================
 # ADMIN TRANSACTION HISTORY
 # =========================
+from django.utils.dateparse import parse_date
+from django.core.paginator import Paginator
+
+
+HISTORY_ROLES = (DEAN, CHAIR, STAFF, FACULTY)
+
+
+def serialize_audit_entry(entry):
+    return {
+        "audit_id": entry.audit_id,
+        "actor_name": entry.actor_name,
+        "actor_role": entry.actor_role,
+        "actor_office": entry.actor_office,
+        "category": entry.category,
+        "action": entry.action,
+        "object_type": entry.object_type,
+        "object_id": entry.object_id,
+        "object_label": entry.object_label,
+        "before_data": entry.before_data,
+        "after_data": entry.after_data,
+        "details": entry.details,
+        "created_at": entry.created_at,
+    }
+
+
+def filtered_audit_queryset(request):
+    qs = AdminAuditLog.objects.all().order_by("-created_at")
+
+    category = request.query_params.get("category")
+    if category and category != "all":
+        qs = qs.filter(category=category)
+
+    date_from = request.query_params.get("date_from")
+    date_to = request.query_params.get("date_to")
+
+    if date_from:
+        parsed = parse_date(date_from)
+        if not parsed:
+            return None
+        qs = qs.filter(created_at__date__gte=parsed)
+
+    if date_to:
+        parsed = parse_date(date_to)
+        if not parsed:
+            return None
+        qs = qs.filter(created_at__date__lte=parsed)
+
+    search = (request.query_params.get("search") or "").strip()
+
+    if search:
+        qs = qs.filter(
+            Q(actor_name__icontains=search)
+            | Q(actor_role__icontains=search)
+            | Q(actor_office__icontains=search)
+            | Q(category__icontains=search)
+            | Q(action__icontains=search)
+            | Q(object_type__icontains=search)
+            | Q(object_label__icontains=search)
+        )
+
+    office = request.query_params.get("office")
+    if office and office != "all":
+        qs = qs.filter(actor_office__iexact=office)
+
+    administrator = request.query_params.get("administrator")
+    if administrator and administrator != "all":
+        qs = qs.filter(actor_name__icontains=administrator)
+
+    return qs
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def admin_transaction_history(request):
+    """Personal transaction history for Dean, Chair, Staff, and Faculty."""
+
+    profile = _profile(request)
+
+    if not profile:
+        return Response(
+            {"error": "Profile not found."},
+            status=404
+        )
+
+    if role_of(profile) not in (DEAN, CHAIR, STAFF, FACULTY):
+        return Response(
+            {"error": "Unauthorized."},
+            status=403
+        )
+
+    tab = (
+        request.query_params.get("tab") or "request"
+    ).strip().lower()
+
+    if tab not in {"request", "account", "content"}:
+        return Response(
+            {"error": "Invalid transaction tab."},
+            status=400
+        )
 
     try:
-        profile = Users.objects.get(auth_user_id=request.user.id)
-    except Users.DoesNotExist:
-        return Response({"error": "Profile not found"}, status=404)
-
-    if not is_office_user(profile):
-        return Response({"error": "Unauthorized"}, status=403)
-
-    if not handles_all_requests(profile) and not profile.office_id:
-        return Response([])
-
-    # Documents handled by this admin's office (role 2 sees all)
-    docs = ProcedureDocuments.objects.all()
-    if not handles_all_requests(profile):
-        docs = docs.filter(office_id=profile.office_id)
-    allowed_documents = docs.values_list("document_id", flat=True)
-
-    now = timezone.now()
-    cutoff = now - timedelta(days=7)
-
-    req_docs = (
-        RequestDocuments.objects
-        .filter(document_id__in=allowed_documents)
-        .filter(
-            Q(status__iexact="approved") |
-            Q(
-                status__iexact="rejected",
-                rejected_at__lte=cutoff
-            )
+        qs = _filtered_audit_queryset(request).filter(
+            actor=profile,
+            category=tab
         )
-        .select_related("request", "request__user", "document")
-        .order_by("-updated_at")
-    )
+    except ValueError as exc:
+        return Response({"error": str(exc)}, status=400)
 
-    data = []
+    return _audit_page(request, qs)
 
-    for doc in req_docs:
-        req = doc.request
-        student = req.user if req else None
 
-        data.append({
-            "req_doc_id": doc.req_doc_id,
-            "document_name": (
-                doc.document.document_name
-                if doc.document
-                else doc.document_name_snapshot
-            ),
-            "reference_code": doc.reference_code,
-            "tracking_number": doc.tracking_number,
-            "status": doc.status,
-            "updated_at": doc.updated_at,
-            "remarks": doc.remarks,
-            "first_name": student.first_name if student else None,
-            "last_name": student.last_name if student else None,
-            "student_name": (
-                f"{student.first_name} {student.last_name}".strip()
-                if student else None
-            ),
-            "student_id_number": student.id_number if student else None,
-            "program": student.program if student else None,
-            "year_level": student.year_level if student else None,
-            "email": student.email if student else None,
-            "created_at": req.created_at if req else None,
-        })
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def operational_transaction_logs(request):
+    """System-wide audit logs for Operational Admin only."""
 
-    return Response(data)
+    profile = _profile(request)
+
+    if not profile:
+        return Response(
+            {"error": "Profile not found."},
+            status=404
+        )
+
+    if role_of(profile) != OPERATIONAL:
+        return Response(
+            {"error": "Only the Operational Admin can access transaction logs."},
+            status=403
+        )
+
+    tab = (
+        request.query_params.get("tab") or "overall"
+    ).strip().lower()
+
+    if tab not in {"admin", "overall"}:
+        return Response(
+            {"error": "Invalid log tab."},
+            status=400
+        )
+
+    try:
+        qs = _filtered_audit_queryset(request)
+    except ValueError as exc:
+        return Response({"error": str(exc)}, status=400)
+
+    if tab == "admin":
+        qs = qs.filter(category__in=("account", "content"))
+
+    office = (
+        request.query_params.get("office") or ""
+    ).strip()
+
+    administrator = (
+        request.query_params.get("administrator") or ""
+    ).strip()
+
+    category = (
+        request.query_params.get("category") or ""
+    ).strip()
+
+    if office:
+        qs = qs.filter(actor_office__icontains=office)
+
+    if administrator:
+        qs = qs.filter(actor_name__icontains=administrator)
+
+    if category in {"request", "account", "content"}:
+        qs = qs.filter(category=category)
+
+    return _audit_page(request, qs)
+
+
+def audit_paginated_response(request, qs):
+    try:
+        page_number = max(int(request.query_params.get("page", 1)), 1)
+        page_size = min(
+            max(int(request.query_params.get("page_size", 25)), 1),
+            100,
+        )
+    except (TypeError, ValueError):
+        return Response({"error": "Invalid pagination values."}, status=400)
+
+    paginator = Paginator(qs, page_size)
+    page = paginator.get_page(page_number)
+
+    return Response({
+        "count": paginator.count,
+        "page": page.number,
+        "page_size": page_size,
+        "total_pages": paginator.num_pages,
+        "results": [
+            serialize_audit_entry(entry)
+            for entry in page.object_list
+        ],
+    })
 
 # =========================
 # MANAGE ACCOUNTS
@@ -1706,24 +2131,114 @@ def _offices_for(profile, new_role):
     if my == DEAN and new_role == CHAIR:
         return qs.exclude(pk__in=deans.values("pk"))
     if my == DEAN and new_role == STAFF:
-        return qs.filter(office_id=profile.office_id)
+        # Staff created by the Dean must always belong to the Dean's Office,
+        # regardless of an incorrectly configured Dean profile office.
+        return deans
     if my == CHAIR and new_role in (STAFF, FACULTY):
         return qs.filter(office_id=profile.office_id)
     return qs.none()
 
 
-def _manageable(profile):
-    """Accounts this user may list / deactivate."""
-    my = role_of(profile)
-    qs = Users.objects.select_related("role", "office", "auth_user")
-    if my == OPERATIONAL:
-        return qs.filter(role_id=DEAN)
-    if my == DEAN:
+
+
+def _visible_accounts(profile):
+
+    my_role = role_of(profile)
+
+    qs = Users.objects.select_related(
+        "role",
+        "office",
+        "auth_user",
+    )
+
+    # OPERATIONAL ADMIN
+    if my_role == OPERATIONAL:
         return qs.filter(
-            Q(role_id=CHAIR) | Q(role_id=STAFF, office_id=profile.office_id)
+            role_id__in=(
+                STUDENT,
+                DEAN,
+                CHAIR,
+                STAFF,
+                FACULTY,
+            )
         )
-    if my == CHAIR:
-        return qs.filter(role_id__in=(STAFF, FACULTY), office_id=profile.office_id)
+
+    # DEAN
+    # All Chairpersons and Staff, regardless of creator.
+    # Faculty in department offices are also visible
+    # for interim permission arrangements.
+    if my_role == DEAN:
+        return qs.filter(
+            Q(role_id__in=(CHAIR, STAFF))
+            |
+            Q(
+                role_id=FACULTY,
+            )
+        ).exclude(
+            role_id=FACULTY,
+            office_id=DEAN_OFFICE_ID,
+        )
+
+    # CHAIRPERSON
+    # Staff and Faculty in their own office.
+    if my_role == CHAIR:
+        return qs.filter(
+            role_id__in=(STAFF, FACULTY),
+            office_id=profile.office_id,
+        )
+
+    return qs.none()
+
+def _manageable(profile):
+    """
+    Accounts this administrator can directly deactivate/reactivate.
+
+    Access is based on role and office, not account creator.
+    """
+
+    my_role = role_of(profile)
+
+    qs = Users.objects.select_related(
+        "role",
+        "office",
+        "auth_user",
+    )
+
+    # OPERATIONAL ADMIN
+    if my_role == OPERATIONAL:
+        return qs.filter(
+            role_id=DEAN,
+            office_id=DEAN_OFFICE_ID,
+        )
+
+    # DEAN
+    # Chairpersons in department offices and Staff
+    # assigned specifically to the Dean's Office.
+    if my_role == DEAN:
+        return qs.filter(
+            Q(
+                role_id=CHAIR,
+                office_id__in=(3, 4, 5, 6),
+            )
+            |
+            Q(
+                role_id=STAFF,
+                office_id=DEAN_OFFICE_ID,
+            )
+        )
+
+    # CHAIRPERSON
+    # Staff and Faculty belonging to their own office.
+    if my_role == CHAIR:
+
+        if not profile.office_id:
+            return qs.none()
+
+        return qs.filter(
+            role_id__in=(STAFF, FACULTY),
+            office_id=profile.office_id,
+        )
+
     return qs.none()
 
 
@@ -1743,6 +2258,336 @@ def list_offices(request):
         {"office_id": o.office_id, "office_name": o.office_name}
         for o in _offices_for(profile, new_role)
     ])
+
+
+# =========================
+# ACCOUNT DEACTIVATION REQUESTS
+# =========================
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_deactivation_request(request):
+    """Students may request deactivation of their own account only."""
+    profile = _profile(request)
+
+    if not profile:
+        return Response({"error": "Profile not found"}, status=404)
+
+    if role_of(profile) != STUDENT:
+        return deny("Only students may request account deactivation.")
+
+    # Never accept a different target account from the client.
+    supplied_target_id = request.data.get("user_id")
+    if supplied_target_id and str(supplied_target_id) != str(profile.user_id):
+        return deny("You may only request deactivation of your own account.")
+
+    reason = (request.data.get("reason") or "").strip()
+    if not reason:
+        return Response({"error": "A reason is required."}, status=400)
+
+    if not profile.auth_user or not profile.auth_user.is_active:
+        return Response({"error": "Your account is already inactive."}, status=400)
+
+    pending = AccountDeactivationRequests.objects.filter(
+        target_user=profile,
+        status=AccountDeactivationRequests.STATUS_PENDING,
+    ).exists()
+    if pending:
+        return Response({"error": "A pending deactivation request already exists."}, status=400)
+
+    deactivation = AccountDeactivationRequests.objects.create(
+        target_user=profile,
+        requested_by=profile,
+        reason=reason,
+        status=AccountDeactivationRequests.STATUS_PENDING,
+    )
+
+    return Response({
+        "message": "Deactivation request submitted successfully.",
+        "request_id": deactivation.request_id,
+        "status": deactivation.status,
+    }, status=201)
+
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def list_deactivation_requests(request):
+
+    profile = _profile(request)
+
+    if not profile or role_of(profile) != OPERATIONAL:
+        return deny(
+            "Only the Operational Admin can view these requests."
+        )
+
+    cutoff = timezone.now() - timedelta(days=7)
+
+    requests = (
+        AccountDeactivationRequests.objects
+        .select_related(
+            "target_user",
+            "target_user__role",
+            "target_user__office",
+            "requested_by",
+            "approved_by"
+        )
+        .order_by("-created_at")
+    )
+
+    status_filter = request.query_params.get("status")
+
+    if status_filter:
+        if status_filter not in ("Pending", "Approved", "Rejected"):
+            return Response(
+                {"error": "Invalid status filter."},
+                status=400
+            )
+
+        requests = requests.filter(status=status_filter)
+
+    data = []
+
+    for item in requests:
+
+        target = item.target_user
+        requester = item.requested_by
+
+        active_docs = (
+            RequestDocuments.objects
+            .filter(
+                request__user=target,
+                archived=False
+            )
+            .filter(
+                Q(status__iexact="pending") |
+                Q(
+                    status__iexact="rejected",
+                    updated_at__gte=cutoff
+                )
+            )
+            .select_related(
+                "request",
+                "request__procedure",
+                "document"
+            )
+            .order_by("-updated_at")
+        )
+
+        submissions = []
+
+        for doc in active_docs:
+
+            request_record = doc.request
+
+            submissions.append({
+                "request_id": (
+                    request_record.request_id
+                    if request_record else None
+                ),
+
+                "procedure_name": (
+                    request_record.procedure_name_snapshot
+                    if request_record
+                    else "Unknown procedure"
+                ),
+
+                "document_name": (
+                    doc.document.document_name
+                    if doc.document
+                    else doc.document_name_snapshot
+                ),
+
+                "reference_code": doc.reference_code,
+                "status": doc.status,
+                "updated_at": doc.updated_at,
+            })
+
+        data.append({
+            "request_id": item.request_id,
+
+            "target_user_id": str(target.user_id),
+            "target_name": _full_name(target),
+            "target_id_number": target.id_number,
+
+            "target_role": (
+                target.role.role_name if target.role else None
+            ),
+
+            "office_name": (
+                target.office.office_name if target.office else None
+            ),
+
+            "requested_by": (
+                _full_name(requester) if requester else None
+            ),
+
+            "requested_by_id": (
+                requester.id_number if requester else None
+            ),
+
+            "reason": item.reason,
+            "status": item.status,
+            "remarks": item.remarks,
+            "created_at": item.created_at,
+            "reviewed_at": item.reviewed_at,
+
+            "approved_by": (
+                _full_name(item.approved_by)
+                if item.approved_by else None
+            ),
+
+            "active_submissions": submissions,
+            "active_submission_count": len(submissions),
+        })
+
+    return Response(data)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def review_deactivation_request(request, request_id):
+
+    profile = _profile(request)
+
+    if not profile or role_of(profile) != OPERATIONAL:
+        return deny(
+            "Only the Operational Admin can review deactivation requests."
+        )
+
+    action = (
+        request.data.get("status") or ""
+    ).strip().lower()
+
+    remarks = request.data.get("remarks", "")
+
+    if action not in ("approved", "rejected"):
+        return Response(
+            {"error": "Status must be Approved or Rejected."},
+            status=400
+        )
+
+    with transaction.atomic():
+
+        deactivation = (
+            AccountDeactivationRequests.objects
+            .select_for_update()
+            .select_related("target_user")
+            .filter(request_id=request_id)
+            .first()
+        )
+
+        if not deactivation:
+            return Response(
+                {"error": "Deactivation request not found."},
+                status=404
+            )
+
+        if deactivation.status != AccountDeactivationRequests.STATUS_PENDING:
+            return Response(
+                {"error": "This request has already been reviewed."},
+                status=400
+            )
+
+        target = deactivation.target_user
+
+        if not target.auth_user:
+            return Response(
+                {"error": "Target account has no authentication user."},
+                status=400
+            )
+
+        if action == "approved":
+
+            if not target.auth_user.is_active:
+                return Response(
+                    {"error": "This account is already inactive."},
+                    status=400
+                )
+
+            cutoff = timezone.now() - timedelta(days=7)
+
+            # Archive unfinished submissions and recently rejected
+            # submissions that are still within the follow-up period.
+            active_documents = (
+                RequestDocuments.objects
+                .filter(
+                    request__user=target,
+                    archived=False
+                )
+                .filter(
+                    Q(status__iexact="pending") |
+                    Q(
+                        status__iexact="rejected",
+                        updated_at__gte=cutoff
+                    )
+                )
+            )
+
+            active_documents.update(archived=True)
+
+            # Deactivate the student's authentication account.
+            target.auth_user.is_active = False
+
+            target.auth_user.save(
+                update_fields=["is_active"]
+            )
+
+            # Invalidate existing authentication tokens.
+            Token.objects.filter(
+                user=target.auth_user
+            ).delete()
+
+            deactivation.status = (
+                AccountDeactivationRequests.STATUS_APPROVED
+            )
+
+            notification_message = (
+                "Your account deactivation request has been approved. "
+                "Your account is now inactive. Your unfinished submissions "
+                "have been archived from active processing, but their "
+                "records and history have been retained."
+            )
+
+        else:
+
+            deactivation.status = (
+                AccountDeactivationRequests.STATUS_REJECTED
+            )
+
+            notification_message = (
+                "Your account deactivation request has been rejected. "
+                "Your account remains active."
+            )
+
+            if remarks:
+                notification_message += f" Remarks: {remarks}"
+
+        # Record the reviewer and decision.
+        deactivation.approved_by = profile
+        deactivation.reviewed_at = timezone.now()
+        deactivation.remarks = remarks
+
+        deactivation.save()
+
+        # Notify the student about the decision.
+        Notifications.objects.create(
+            user=target,
+            request=None,
+            message=notification_message,
+            is_read=False
+        )
+
+    return Response({
+        "message": (
+            "Account deactivation approved successfully."
+            if action == "approved"
+            else "Account deactivation request rejected."
+        ),
+        "request_id": deactivation.request_id,
+        "status": deactivation.status,
+        "target_user_id": str(target.user_id)
+    }, status=200)
 
 # =========================
 # ASSIGNABLE PROCEDURE OFFICES
@@ -1770,21 +2615,34 @@ def get_assignable_procedure_offices(request):
 @permission_classes([IsAuthenticated])
 def list_accounts(request):
     profile = _profile(request)
+
     if not profile or role_of(profile) not in CAN_CREATE:
         return deny("Unauthorized")
-    accounts = _manageable(profile).order_by("-created_at")
-    return Response([
-        {
-            "user_id": str(a.user_id),
-            "id_number": a.id_number,
-            "student_name": _full_name(a),
-            "email": a.email,
-            "role_id": a.role.role_id if a.role else None,
-            "office_name": a.office.office_name if a.office else None,
-            "is_active": bool(a.auth_user and a.auth_user.is_active),
-        }
-        for a in accounts
-    ])
+
+    accounts = _visible_accounts(profile).order_by("-created_at", "-user_id")
+    manageable_ids = set(_manageable(profile).values_list("user_id", flat=True))
+    grantable_ids = set(grant_targets(profile).values_list("user_id", flat=True))
+
+    data = []
+    for account in accounts:
+        can_manage = account.user_id in manageable_ids
+        data.append({
+            "user_id": str(account.user_id),
+            "id_number": account.id_number,
+            "student_name": _full_name(account),
+            "email": account.email,
+            "role_id": account.role.role_id if account.role else None,
+            "office_id": account.office_id,
+            "office_name": account.office.office_name if account.office else None,
+            "is_active": bool(account.auth_user and account.auth_user.is_active),
+            "can_manage": can_manage,
+            "can_grant": account.user_id in grantable_ids,
+            # Every manageable admin account is directly deactivated by its creator.
+            # Student requests use the separate self-request endpoint above.
+            "deactivation_mode": "direct" if can_manage else "none",
+        })
+
+    return Response(data)
 
 
 @api_view(["POST"])
@@ -1853,58 +2711,539 @@ def create_account(request):
     last_name = parts[1] if len(parts) > 1 else ""
 
     try:
-        with transaction.atomic():
-            auth_user = User.objects.create_user(
-                username=id_number, email=email or "", password=password
+        try:
+
+            permissions = data.get("permissions") or {}
+
+            if not isinstance(permissions, dict):
+                return Response(
+                    {"error": "Permissions must be an object."},
+                    status=400,
+                )
+
+            if not all(
+                isinstance(value, bool)
+                for value in permissions.values()
+            ):
+                return Response(
+                    {"error": "Permission values must be true or false."},
+                    status=400,
+                )
+
+            with transaction.atomic():
+
+                auth_user = User.objects.create_user(
+                    username=id_number,
+                    email=email or "",
+                    password=password,
+                )
+
+                new_profile, _ = Users.objects.get_or_create(
+                    auth_user=auth_user,
+                    defaults={
+                        "id_number": int(id_number)
+                    },
+                )
+
+                new_profile.id_number = int(id_number)
+                new_profile.email = email
+                new_profile.first_name = first_name
+                new_profile.last_name = last_name
+                new_profile.role = role
+                new_profile.office = office
+                new_profile.created_by = profile
+                new_profile.created_at = timezone.now()
+
+                new_profile.save()
+
+                # Save the creator's selected permission restrictions
+                # and additional permission grants.
+                if permissions:
+                    apply_permission_changes(
+                        granter=profile,
+                        target=new_profile,
+                        wanted=permissions,
+                    )
+
+        except PermissionError as e:
+
+            return deny(str(e))
+
+        except Exception as e:
+
+            return Response(
+                {"error": str(e)},
+                status=500,
             )
-            # the post_save signal in admin.py normally creates this row
-            new_profile, _ = Users.objects.get_or_create(
-                auth_user=auth_user, defaults={"id_number": int(id_number)}
-            )
-            new_profile.id_number = int(id_number)
-            new_profile.email = email
-            new_profile.first_name = first_name
-            new_profile.last_name = last_name
-            new_profile.role = role
-            new_profile.office = office
-            new_profile.created_by = profile
-            new_profile.created_at = timezone.now()
-            new_profile.save()
     except Exception as e:
         return Response({"error": str(e)}, status=500)
+
+    record_admin_audit(
+        actor=profile,
+        category="account",
+        action="account_created",
+        object_type="user",
+        object_id=new_profile.user_id,
+        object_label=f"{new_profile.first_name} {new_profile.last_name}".strip(),
+        after_data={
+            "id_number": new_profile.id_number,
+            "role": (
+                new_profile.role.role_name
+                if new_profile.role else None
+            ),
+            "office": (
+                new_profile.office.office_name
+                if new_profile.office else None
+            ),
+        },
+    )
 
     return Response(
         {"message": "Account created successfully.", "user_id": str(new_profile.user_id)},
         status=201,
     )
 
+def _active_assignments_for_account(target):
+    """
+    Find unfinished, non-archived request documents assigned to
+    the target account as either assignee or receiver.
+
+    Pending requests are active.
+    Rejected requests remain active for 7 days.
+    """
+    cutoff = timezone.now() - timedelta(days=7)
+
+    return (
+        RequestDocuments.objects
+        .filter(
+            Q(assignee=target) | Q(receiver=target),
+            archived=False,
+        )
+        .filter(
+            Q(status__iexact="pending")
+            | (
+                Q(status__iexact="rejected")
+                & Q(updated_at__gte=cutoff)
+            )
+        )
+        .select_related(
+            "request",
+            "request__procedure",
+            "document",
+        )
+        .distinct()
+    )
+
+
+def _eligible_replacement_candidates(target):
+    """
+    Replacement must:
+    - Be active.
+    - Have the same role.
+    - Belong to the same office.
+    - Not be the account being deactivated.
+    - Have permission to view assigned requests and update tracking.
+    """
+    candidates = (
+        Users.objects
+        .select_related("role", "office", "auth_user")
+        .filter(
+            role_id=target.role_id,
+            office_id=target.office_id,
+            auth_user__is_active=True,
+        )
+        .exclude(user_id=target.user_id)
+        .order_by("first_name", "last_name")
+    )
+
+    return [
+        candidate
+        for candidate in candidates
+        if (
+            has_perm(candidate, TRACKING_UPDATE)
+            and has_perm(candidate, TRACKING_VIEW_ASSIGNED)
+        )
+    ]
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def account_deactivation_info(request, user_id):
+    """
+    Return the active assignments and eligible replacements
+    for an account the current administrator is authorized to manage.
+    """
+    profile = _profile(request)
+
+    if not profile or role_of(profile) not in CAN_CREATE:
+        return deny("Unauthorized.")
+
+    target = (
+        _manageable(profile)
+        .filter(user_id=user_id)
+        .first()
+    )
+
+    if not target:
+        return deny("You cannot manage this account.")
+
+    if not target.auth_user or not target.auth_user.is_active:
+        return Response(
+            {"error": "This account is already inactive."},
+            status=400,
+        )
+
+    assignments = _active_assignments_for_account(target)
+
+    assignment_data = []
+
+    for item in assignments:
+        req = item.request
+
+        procedure_name = None
+
+        if req:
+            procedure_name = (
+                req.procedure_name_snapshot
+                or (
+                    req.procedure.procedure_name
+                    if req.procedure else None
+                )
+            )
+
+        document_name = (
+            item.document_name_snapshot
+            or (
+                item.document.document_name
+                if item.document else None
+            )
+            or "Document"
+        )
+
+        assignment_data.append({
+            "req_doc_id": item.req_doc_id,
+            "request_id": req.request_id if req else None,
+            "document_name": document_name,
+            "procedure_name": procedure_name or "Unknown procedure",
+            "status": item.status,
+            "reference_code": item.reference_code,
+        })
+
+    candidates = _eligible_replacement_candidates(target)
+
+    replacement_data = [
+        {
+            "user_id": str(candidate.user_id),
+            "name": _full_name(candidate),
+            "id_number": candidate.id_number,
+            "role_id": candidate.role_id,
+            "office_name": (
+                candidate.office.office_name
+                if candidate.office else None
+            ),
+        }
+        for candidate in candidates
+    ]
+
+    return Response({
+        "target_user_id": str(target.user_id),
+        "active_assignments": assignment_data,
+        "eligible_replacements": replacement_data,
+        "requires_reassignment": len(assignment_data) > 0,
+    })
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def set_account_active(request, user_id):
-    profile = _profile(request)
-    if not profile or role_of(profile) not in CAN_CREATE:
-        return deny("Unauthorized")
 
-    target = _manageable(profile).filter(user_id=user_id).first()
+    profile = _profile(request)
+
+    if not profile or role_of(profile) not in CAN_CREATE:
+        return deny("Unauthorized.")
+
+    target = (
+        _manageable(profile)
+        .filter(user_id=user_id)
+        .first()
+    )
+
     if not target or not target.auth_user:
         return deny("You cannot manage this account.")
 
-    make_active = bool(request.data.get("active"))
+    make_active = request.data.get("active")
 
-    if make_active:  # reactivation must respect the one-active-per-seat rule
-        others = Users.objects.filter(auth_user__is_active=True).exclude(pk=target.pk)
-        if target.role_id == DEAN and others.filter(role_id=DEAN).exists():
-            return Response({"error": "Another Dean is already active."}, status=400)
-        if target.role_id == CHAIR and others.filter(
-            role_id=CHAIR, office_id=target.office_id
-        ).exists():
+    if not isinstance(make_active, bool):
+        return Response(
+            {"error": "Active must be true or false."},
+            status=400,
+        )
+
+    # ==========================================
+    # REACTIVATION
+    # Keep your existing reactivation behavior.
+    # ==========================================
+
+    if make_active:
+
+        if target.auth_user.is_active:
             return Response(
-                {"error": "Another Chairperson is already active for this office."}, status=400)
+                {"error": "This account is already active."},
+                status=400,
+            )
 
-    target.auth_user.is_active = make_active
-    target.auth_user.save(update_fields=["is_active"])
-    if not make_active:
-        Token.objects.filter(user=target.auth_user).delete()   # force logout
+        others = Users.objects.filter(
+            auth_user__is_active=True
+        ).exclude(pk=target.pk)
 
-    return Response({"message": "Account updated.", "is_active": make_active})
+        if target.role_id == DEAN and others.filter(
+            role_id=DEAN
+        ).exists():
+
+            return Response(
+                {"error": "Another Dean is already active."},
+                status=400,
+            )
+
+        if target.role_id == CHAIR and others.filter(
+            role_id=CHAIR,
+            office_id=target.office_id,
+        ).exists():
+
+            return Response(
+                {
+                    "error":
+                    "Another Chairperson is already active for this office."
+                },
+                status=400,
+            )
+
+        target.auth_user.is_active = True
+        target.auth_user.save(update_fields=["is_active"])
+
+        record_admin_audit(
+            actor=profile,
+            category="account",
+            action="account_reactivated",
+            object_type="user",
+            object_id=target.user_id,
+            object_label=f"{target.first_name} {target.last_name}".strip(),
+            after_data={
+                "is_active": True,
+            },
+        )
+
+        return Response({
+            "message": "Account reactivated successfully.",
+            "is_active": True,
+        })
+
+    # ==========================================
+    # DEACTIVATION VALIDATION
+    # ==========================================
+
+    reason = (request.data.get("reason") or "").strip()
+
+    if not reason:
+        return Response(
+            {"error": "A deactivation reason is required."},
+            status=400,
+        )
+
+    replacement_user_id = request.data.get(
+        "replacement_user_id"
+    )
+
+    # ==========================================
+    # TRANSACTION
+    # Reassignment and deactivation must succeed
+    # together, or neither should be saved.
+    # ==========================================
+
+    with transaction.atomic():
+
+        target = (
+            _manageable(profile)
+            .select_for_update()
+            .select_related("auth_user", "role", "office")
+            .filter(user_id=user_id)
+            .first()
+        )
+
+        if not target or not target.auth_user:
+            return deny("You cannot manage this account.")
+
+        if not target.auth_user.is_active:
+            return Response(
+                {"error": "This account is already inactive."},
+                status=400,
+            )
+
+        assignments = list(
+            _active_assignments_for_account(target)
+            .select_for_update()
+        )
+
+        replacement = None
+        reassignment_log = []
+
+        # ======================================
+        # CHECK ACTIVE ASSIGNMENTS
+        # ======================================
+
+        if assignments:
+
+            if not replacement_user_id:
+                return Response(
+                    {
+                        "error": (
+                            "This account has active assigned requests. "
+                            "Please select an eligible replacement."
+                        )
+                    },
+                    status=400,
+                )
+
+            candidates = _eligible_replacement_candidates(target)
+
+            replacement = next(
+                (
+                    candidate
+                    for candidate in candidates
+                    if str(candidate.user_id) == str(replacement_user_id)
+                ),
+                None,
+            )
+
+            if not replacement:
+                return Response(
+                    {
+                        "error": (
+                            "The selected replacement is not eligible. "
+                            "Choose an active account from the same office "
+                            "with the required permissions."
+                        )
+                    },
+                    status=400,
+                )
+
+            # ==================================
+            # REASSIGN ACTIVE REQUEST DOCUMENTS
+            # ==================================
+
+            for item in assignments:
+
+                previous_assignee = item.assignee_id
+                previous_receiver = item.receiver_id
+
+                changed = False
+
+                if item.assignee_id == target.user_id:
+                    item.assignee = replacement
+                    changed = True
+
+                if item.receiver_id == target.user_id:
+                    item.receiver = replacement
+                    changed = True
+
+                if changed:
+
+                    item.save(
+                        update_fields=[
+                            "assignee",
+                            "receiver",
+                        ]
+                    )
+
+                    reassignment_log.append({
+                        "request_document_id": item.req_doc_id,
+                        "request_id": (
+                            item.request_id
+                        ),
+                        "previous_assignee": (
+                            str(previous_assignee)
+                            if previous_assignee else None
+                        ),
+                        "new_assignee": (
+                            str(item.assignee_id)
+                            if item.assignee_id else None
+                        ),
+                        "previous_receiver": (
+                            str(previous_receiver)
+                            if previous_receiver else None
+                        ),
+                        "new_receiver": (
+                            str(item.receiver_id)
+                            if item.receiver_id else None
+                        ),
+                    })
+
+        # ======================================
+        # DEACTIVATE ACCOUNT
+        # ======================================
+
+        target.auth_user.is_active = False
+
+        target.auth_user.save(
+            update_fields=["is_active"]
+        )
+
+        # Invalidate existing authentication tokens.
+        Token.objects.filter(
+            user=target.auth_user
+        ).delete()
+
+        # ======================================
+        # AUDIT RECORD
+        # ======================================
+
+        audit_details = {
+            "action": "Admin account deactivation",
+            "actor_user_id": str(profile.user_id),
+            "target_user_id": str(target.user_id),
+            "replacement_user_id": (
+                str(replacement.user_id)
+                if replacement else None
+            ),
+            "reason": reason,
+            "reassigned_documents": reassignment_log,
+        }
+
+        AccountDeactivationRequests.objects.create(
+            target_user=target,
+            requested_by=profile,
+            approved_by=profile,
+            reason=reason,
+            status=AccountDeactivationRequests.STATUS_APPROVED,
+            remarks=json.dumps(audit_details),
+            reviewed_at=timezone.now(),
+        )
+
+        record_admin_audit(
+            actor=profile,
+            category="account",
+            action="account_deactivated",
+            object_type="user",
+            object_id=target.user_id,
+            object_label=f"{target.first_name} {target.last_name}".strip(),
+            before_data={
+                "is_active": True,
+            },
+            after_data={
+                "is_active": False,
+            },
+            details={
+                "reason": reason,
+                "reassigned_count": len(reassignment_log),
+            },
+        )
+
+    return Response({
+        "message": (
+            "Account deactivated successfully."
+        ),
+        "is_active": False,
+        "reassigned_count": len(reassignment_log),
+        "replacement_user_id": (
+            str(replacement.user_id)
+            if replacement else None
+        ),
+    })

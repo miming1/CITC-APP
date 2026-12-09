@@ -481,6 +481,7 @@ export default function SearchResults() {
       {isStudent && (
         <FloatingButtons
           chatbotOnly
+          roleId={Number(roleId)}
           isStudent={isStudent}
         />
       )}
