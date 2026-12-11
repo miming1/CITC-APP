@@ -14,15 +14,11 @@ import { Colors } from "../../constants/theme";
 
 interface SearchBarProps {
   placeholder?: string;
-  // Optional controlled value. Pass this when a page needs to reset or
-  // otherwise control the box from outside (see UserDashboard). If omitted,
-  // the component manages its own text exactly like before.
   value?: string;
   onSearch?: (query: string) => void;
   onChangeText?: (text: string) => void;
   suggestions?: string[];
   onSelectSuggestion?: (item: string) => void;
-  /** Max width in px. Default 720 so the bar never stretches across a wide screen. Pass a big number for full width. */
   maxWidth?: number;
 }
 
@@ -33,7 +29,7 @@ export default function SearchBar({
   onChangeText,
   suggestions = [],
   onSelectSuggestion,
-  maxWidth = 720,
+  maxWidth = 640,
 }: SearchBarProps) {
   const [internalQuery, setInternalQuery] = useState("");
   const [isFocused, setIsFocused] = useState(false);
@@ -53,13 +49,11 @@ export default function SearchBar({
   const clearSearch = () => {
     if (!isControlled) setInternalQuery("");
     onChangeText?.("");
-    // Deliberately NOT calling onSearch here. Clearing the box should only
-    // clear it, not navigate as if Enter was pressed.
   };
 
   const matches =
     query.length > 0
-      ? suggestions
+      ? Array.from(new Set(suggestions)) // a procedure and its FAQ share a name
           .filter((s) => s.toLowerCase().includes(query.toLowerCase()))
           .slice(0, 6)
       : [];
@@ -82,27 +76,18 @@ export default function SearchBar({
         style={[
           styles.container,
           {
-            backgroundColor: isDark ? "#1F2937" : "#F8FAFC",
+            backgroundColor: isDark ? "#1F2937" : "#FFFFFF",
             // Gold ring while typing = clear "this is active" feedback, in-palette.
             borderColor: isFocused ? colors.tint2 : colors.border,
           },
         ]}
       >
-        {/* Search Icon: palette gold tile (was off-palette blue) */}
-        <View
-          style={[
-            styles.iconContainer,
-            {
-              backgroundColor: isDark ? "rgba(235,169,55,0.16)" : "#FEF3C7",
-            },
-          ]}
-        >
-          <Ionicons
-            name="search"
-            size={20}
-            color={isDark ? colors.tint2 : colors.tint}
-          />
-        </View>
+        {/* Search icon: no tile, so it reads as part of the field */}
+        <Ionicons
+          name="search-outline"
+          size={18}
+          color={isFocused ? colors.tint2 : colors.icon}
+        />
 
         {/* Input */}
         <TextInput
@@ -121,6 +106,7 @@ export default function SearchBar({
             setTimeout(() => setIsFocused(false), 150);
           }}
           onSubmitEditing={() => onSearch?.(query)}
+          accessibilityLabel={placeholder}
           returnKeyType="search"
           autoCorrect={false}
         />
@@ -135,9 +121,22 @@ export default function SearchBar({
           >
             <Ionicons
               name="close-circle"
-              size={22}
-              color={isDark ? colors.tint2 : colors.icon}
+              size={20}
+              color={colors.icon}
             />
+          </TouchableOpacity>
+        )}
+
+        {/* Submit button: phone and mouse users don't need to find Enter */}
+        {query.trim().length > 0 && (
+          <TouchableOpacity
+            onPress={() => onSearch?.(query)}
+            activeOpacity={0.8}
+            style={[styles.submitButton, { backgroundColor: colors.tint2 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+          >
+            <Ionicons name="arrow-forward" size={16} color="#141A73" />
           </TouchableOpacity>
         )}
       </View>
@@ -187,17 +186,20 @@ const styles = StyleSheet.create({
     position: "relative",
     zIndex: 20,
     width: "100%",
+    alignSelf: "center", // same position on every page
   },
 
   container: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
 
-    borderWidth: 1.5,
-    borderRadius: 18,
+    height: 44,
+    borderWidth: 1,
+    borderRadius: 22,
 
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    paddingLeft: 16,
+    paddingRight: 5,
 
     shadowColor: "#000",
     shadowOpacity: 0.06,
@@ -207,26 +209,24 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
 
-  iconContainer: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-
-    justifyContent: "center",
-    alignItems: "center",
-
-    marginRight: 12,
-  },
-
   input: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: "500",
+    minWidth: 0,
+    height: "100%",
+    fontSize: 16,
     paddingVertical: 0,
   },
 
   clearButton: {
-    marginLeft: 8,
+    padding: 4,
+  },
+
+  submitButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   dropdown: {

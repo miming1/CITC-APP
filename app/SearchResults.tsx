@@ -3,10 +3,11 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   useColorScheme,
   useWindowDimensions,
   View,
@@ -19,6 +20,7 @@ import SearchBar from "../components/Universal Components/SearchBar";
 
 import { Colors } from "../constants/theme";
 import { fetchFAQCategories, fetchProcedures } from "../lib/api";
+import { useMe } from "../lib/roles";
 
 interface Procedure {
   procedure_id: number;
@@ -30,17 +32,111 @@ interface FAQCategory {
   id: string;
   category_name: string;
   procedure_id: string;
+  faq_count?: number;
+}
+
+// Web-only hover, same feel as the dashboards
+const webHover: any =
+  Platform.OS === "web"
+    ? { cursor: "pointer", transitionDuration: "180ms" }
+    : {};
+
+function SectionHead({ title, sub, count, accent, colors, isDark }: any) {
+  return (
+    <View style={styles.sectionHead}>
+      <View style={styles.sectionHeadRow}>
+        <View style={styles.sectionTitleRow}>
+          <View style={[styles.sectionAccent, { backgroundColor: accent }]} />
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+        </View>
+        <View
+          style={[
+            styles.countPill,
+            {
+              backgroundColor: isDark ? "#1F2937" : "#F8FAFC",
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Text style={[styles.countText, { color: colors.icon }]}>{count}</Text>
+        </View>
+      </View>
+      <Text style={[styles.sectionSub, { color: colors.icon }]}>{sub}</Text>
+    </View>
+  );
+}
+
+function ResultCard({ icon, tone, title, description, onPress, colors, isDark, desktop }: any) {
+  const gold = tone === "gold";
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={(state: any) => [
+        styles.card,
+        desktop && styles.cardDesktop,
+        webHover,
+        {
+          backgroundColor: state.hovered
+            ? isDark ? "#1E293B" : "#FFFBF2"
+            : colors.background,
+          borderColor: state.hovered ? "#EBA937" : colors.border,
+          opacity: state.pressed ? 0.85 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.cardIcon,
+          {
+            backgroundColor: gold
+              ? isDark ? "#3A2C12" : "#FEF3C7"
+              : isDark ? "#172554" : "#DBEAFE",
+          },
+        ]}
+      >
+        <MaterialIcons
+          name={icon}
+          size={22}
+          color={gold ? colors.tint2 : isDark ? "#93C5FD" : colors.tint}
+        />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
+          {title}
+        </Text>
+        {!!description && (
+          <Text style={[styles.cardText, { color: colors.icon }]} numberOfLines={2}>
+            {description}
+          </Text>
+        )}
+      </View>
+      <MaterialIcons name="chevron-right" size={24} color={colors.tint2} />
+    </Pressable>
+  );
 }
 
 export default function SearchResults() {
-  const { query, roleId } = useLocalSearchParams<{ 
+  const { query, roleId, admin } = useLocalSearchParams<{
     query: string;
     roleId: string;
+    admin: string;
   }>();
 
-  const isStudent = roleId === "1";
+  // Go by who is logged in; the URL is only a fallback while the profile loads.
+  const myRole: number | undefined = useMe()?.role_id;
+  const isAdmin =
+    myRole !== undefined ? myRole >= 2 : admin === "true" || roleId === "2";
+  const isStudent = !isAdmin;
+  const viewerRoleId = isAdmin ? "2" : "1";
 
   const [search, setSearch] = useState(query ?? "");
+
+  // A new search from elsewhere updates the box even if this page is open.
+  useEffect(() => {
+    setSearch(query ?? "");
+  }, [query]);
 
   const colorScheme = useColorScheme() ?? "light";
   const colors = Colors[colorScheme];
@@ -73,6 +169,7 @@ export default function SearchResults() {
             id: String(item.category_id),
             category_name: item.category_name,
             procedure_id: String(item.procedure),
+            faq_count: item.faq_count,
           }))
         );
       } catch {
@@ -85,7 +182,7 @@ export default function SearchResults() {
     load();
   }, []);
 
-  const q = search.toLowerCase();
+  const q = search.trim().toLowerCase();
 
   const matchedProcesses = useMemo(
     () =>
@@ -101,16 +198,6 @@ export default function SearchResults() {
         c.category_name.toLowerCase().includes(q)
       ),
     [q, categories]
-  );
-
-  // Feeds the SearchBar's autosuggest dropdown from data already loaded on
-  // this page, matching the behavior added on the Dashboard.
-  const suggestionPool = useMemo(
-    () => [
-      ...procedures.map((p) => p.procedure_name),
-      ...categories.map((c) => c.category_name),
-    ],
-    [procedures, categories]
   );
 
   const hasResults =
@@ -155,7 +242,7 @@ export default function SearchResults() {
               color: colors.icon,
             }}
           >
-            Looking for matching procedures and FAQs.
+            Looking for matching Procedures and FAQs.
           </Text>
         </View>
       </SafeAreaView>
@@ -222,72 +309,24 @@ export default function SearchResults() {
         >
           <View style={styles.searchBarWrap}>
             <SearchBar
-              placeholder="Search procedures or FAQs..."
+              placeholder="Search Procedures or FAQs"
               value={search}
-              suggestions={suggestionPool}
               onSearch={(newQuery) => {
                 setSearch(newQuery);
                 router.setParams({ query: newQuery });
               }}
               onChangeText={setSearch}
-              onSelectSuggestion={(item) => {
-                setSearch(item);
-                router.setParams({ query: item });
-              }}
             />
           </View>
 
-          {/* SEARCH SUMMARY */}
+          {/* One quiet line instead of a large summary card */}
+          <Text style={[styles.summary, { color: colors.icon }]}>
+            {q
+              ? `Results for "${search.trim()}"`
+              : "Type to search. Showing everything for now."}
+          </Text>
 
-          <View
-            style={[
-              styles.summaryCard,
-              {
-                backgroundColor: isDark
-                  ? "#1F2937"
-                  : "#F8FAFC",
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.summaryTitle,
-                {
-                  color: colors.text,
-                },
-              ]}
-            >
-              Search Results
-            </Text>
-
-            <Text
-              style={[
-                styles.summaryQuery,
-                {
-                  color: colors.tint2,
-                },
-              ]}
-            >
-              "{search}"
-            </Text>
-
-            <Text
-              style={[
-                styles.summaryCount,
-                {
-                  color: colors.icon,
-                },
-              ]}
-            >
-              {matchedProcesses.length} Procedure
-              {matchedProcesses.length !== 1 ? "s" : ""}
-              {" • "}
-              {matchedCategories.length} FAQ Categor{matchedCategories.length === 1 ? "y" : "ies"}
-            </Text>
-          </View>
-
-          {!hasResults && search.length > 0 && (
+          {!hasResults && q.length > 0 && (
             <View style={styles.emptyContainer}>
               <MaterialIcons
                 name="search-off"
@@ -320,160 +359,74 @@ export default function SearchResults() {
           )}
 
           {/* PROCEDURES */}
-
           {matchedProcesses.length > 0 && (
             <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <MaterialIcons
-                  name="description"
-                  size={22}
-                  color={colors.tint}
-                />
-
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    {
-                      color: colors.text,
-                    },
-                  ]}
-                >
-                  Procedures
-                </Text>
-              </View>
-
-              {matchedProcesses.map((item) => (
-                <TouchableOpacity
-                  key={item.procedure_id}
-                  style={[
-                    styles.processCard,
-                    {
-                      backgroundColor:
-                        colors.background,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/ProcedureTab",
-                      params: {
-                        id: item.procedure_id,
-                        roleId: 1,
-                      },
-                    })
-                  }
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[
-                        styles.processTitle,
-                        {
-                          color: colors.text,
-                        },
-                      ]}
-                    >
-                      {item.procedure_name}
-                    </Text>
-
-                    {!!item.description && (
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          styles.processDescription,
-                          {
-                            color: colors.icon,
-                          },
-                        ]}
-                      >
-                        {item.description}
-                      </Text>
-                    )}
-                  </View>
-
-                  <MaterialIcons
-                    name="chevron-right"
-                    size={28}
-                    color={colors.tint}
+              <SectionHead
+                title="Procedures"
+                sub="Choose a process to see its requirements and steps."
+                count={`${matchedProcesses.length} procedure${matchedProcesses.length === 1 ? "" : "s"}`}
+                accent={colors.tint}
+                colors={colors}
+                isDark={isDark}
+              />
+              <View style={styles.grid}>
+                {matchedProcesses.map((item) => (
+                  <ResultCard
+                    key={item.procedure_id}
+                    icon="description"
+                    tone="blue"
+                    title={item.procedure_name}
+                    description={item.description}
+                    colors={colors}
+                    isDark={isDark}
+                    desktop={isDesktop}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/ProcedureTab",
+                        params: { id: item.procedure_id, roleId: viewerRoleId },
+                      })
+                    }
                   />
-                </TouchableOpacity>
-              ))}
+                ))}
+              </View>
             </View>
           )}
 
           {/* FAQ */}
-
           {matchedCategories.length > 0 && (
             <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <MaterialIcons
-                  name="help-outline"
-                  size={22}
-                  color={colors.tint2}
-                />
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    {
-                      color: colors.text,
-                    },
-                  ]}
-                >
-                  FAQ Categories
-                </Text>
-              </View>
-              {matchedCategories.map((category) => (
-                <TouchableOpacity
-                  key={category.id}
-                  style={[
-                    styles.processCard,
-                    {
-                      backgroundColor: colors.background,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/FAQPage",
-                      params: {
-                        categoryId: category.id,
-                      },
-                    })
-                  }
-                >
-                  <View
-                    style={{
-                      flex: 1,
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.processTitle,
-                        {
-                          color: colors.text,
-                        },
-                      ]}
-                    >
-                      {category.category_name}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.processDescription,
-                        {
-                          color: colors.icon,
-                        },
-                      ]}
-                    >
-                      View FAQs in this category
-                    </Text>
-                  </View>
-                  <MaterialIcons
-                    name="chevron-right"
-                    size={28}
-                    color={colors.tint2}
+              <SectionHead
+                title="Question Categories"
+                sub="Find quick answers by topic."
+                count={`${matchedCategories.length} categor${matchedCategories.length === 1 ? "y" : "ies"}`}
+                accent={colors.tint2}
+                colors={colors}
+                isDark={isDark}
+              />
+              <View style={styles.grid}>
+                {matchedCategories.map((category) => (
+                  <ResultCard
+                    key={category.id}
+                    icon="help-outline"
+                    tone="gold"
+                    title={category.category_name}
+                    description={
+                      typeof category.faq_count === "number"
+                        ? `${category.faq_count} question${category.faq_count === 1 ? "" : "s"}`
+                        : "View FAQs in this category"
+                    }
+                    colors={colors}
+                    isDark={isDark}
+                    desktop={isDesktop}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/FAQPage",
+                        params: { categoryId: category.id, roleId: viewerRoleId },
+                      })
+                    }
                   />
-                </TouchableOpacity>
-              ))}
+                ))}
+              </View>
             </View>
           )}
         </View>
@@ -481,7 +434,7 @@ export default function SearchResults() {
       {isStudent && (
         <FloatingButtons
           chatbotOnly
-          roleId={Number(roleId)}
+          roleId={1}
           isStudent={isStudent}
         />
       )}
@@ -528,101 +481,57 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
 
-  // ==========================
-  // SEARCH SUMMARY
-  // ==========================
-
-  summaryCard: {
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 20,
-    marginTop: 18,
-    marginBottom: 40,
-
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: {
-      width: 0,
-      height: 3,
-    },
-
-    elevation: 3,
-  },
-
-  summaryTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-  },
-
-  summaryQuery: {
-    fontSize: 17,
-    fontWeight: "600",
-    marginTop: 8,
-  },
-
-  summaryCount: {
-    marginTop: 10,
-    fontSize: 14,
-  },
+  summary: { fontSize: 13, marginTop: 6, marginBottom: 18 },
 
   // ==========================
-  // SECTION
+  // SECTIONS AND CARDS
   // ==========================
 
-  section: {
-    marginBottom: 34,
-  },
-
-  sectionHeader: {
+  section: { marginBottom: 28 },
+  sectionHead: { marginBottom: 14 },
+  sectionHeadRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 18,
+    justifyContent: "space-between",
+    gap: 10,
   },
-
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    marginLeft: 10,
+  sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  sectionAccent: { width: 5, height: 24, borderRadius: 4 },
+  sectionTitle: { fontSize: 20, fontWeight: "700" },
+  sectionSub: { fontSize: 13, lineHeight: 19, marginTop: 6 },
+  countPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
   },
+  countText: { fontSize: 12, fontWeight: "600" },
 
-  // ==========================
-  // PROCEDURE CARD
-  // ==========================
-
-  processCard: {
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 12,
+  },
+  card: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
-
+    gap: 14,
     borderWidth: 1,
-    borderRadius: 18,
-
-    padding: 18,
-
-    marginBottom: 14,
-
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-
-    elevation: 2,
+    borderRadius: 16,
+    padding: 16,
   },
-
-  processTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    marginBottom: 6,
+  cardDesktop: { width: "49%" },
+  cardIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
-
-  processDescription: {
-    fontSize: 14,
-    lineHeight: 20,
-    paddingRight: 12,
-  },
+  cardTitle: { fontSize: 15, fontWeight: "700" },
+  cardText: { fontSize: 13, lineHeight: 19, marginTop: 4 },
 
   // ==========================
   // EMPTY STATE
