@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -22,7 +22,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ENDPOINTS } from "../constants/api";
-import { Colors } from "../constants/theme";
 import { loginUser } from "../lib/auth";
 import { useAuth } from "../lib/auth-context";
 import { getRememberedId } from "../lib/tokenStore";
@@ -31,28 +30,118 @@ import ForgotPasswordModal from "../components/Universal Components/ForgotPasswo
 import TermsModal from "../components/Universal Components/Terms&Conditions";
 
 // ─── Brand tokens ───────────────────────────────────────────────
-const NAVY       = "#141A73";
-const NAVY_DEEP  = "#0D1354";
-const GOLD       = "#EBA937";
-const FIELD_BG   = "#FAF9FE";
-const FIELD_BD   = "#E3E0ED";
-const MUTED      = "#5F5A7D";
-const GOLD_TEXT  = "#8A5A00";
-const INPUT_BD   = "#8E88AD";
+const NAVY = "#141A73";
+const NAVY_DEEP = "#0D1354";
+const GOLD = "#EBA937";
 
 const WIDE_BREAKPOINT = 900;
-
 const APP_NAME = "CITC-APP";
-const PANEL_BG = "#FFFFFF";
 
 const PANEL_IMAGE: any = require("../assets/images/login-bg.jpg");
 const LOGO: any = require("../assets/images/citc-logo.png");
+
+// Logo fine-tuning. If the mark still looks off-center inside the circle,
+// the PNG itself has uneven padding. Nudge it here (fractions of the circle):
+//   x: +0.04 moves right, y: -0.03 moves up. Scale > 1 zooms in.
+const LOGO_SCALE = 1;
+const LOGO_NUDGE = { x: 0, y: 0 };
 
 const FEATURES = [
   { icon: "description", text: "Browse academic procedures step by step" },
   { icon: "track-changes", text: "Submit and track your document requests" },
   { icon: "notifications-none", text: "Get notified when your status changes" },
 ] as const;
+
+// ─── Light / dark palettes ──────────────────────────────────────
+const LIGHT = {
+  isDark: false,
+  pageBg: "#FFFFFF",
+  cardBg: "#FFFFFF",
+  cardBorder: "#ECEAF4",
+  shadow: NAVY_DEEP,
+  title: NAVY_DEEP,
+  label: NAVY,
+  body: "#5F5A7D",
+  fieldBg: "#FAF9FE",
+  fieldBgFocus: "#FFFFFF",
+  inputBorder: "#8E88AD",
+  inputBorderFocus: NAVY,
+  focusRing: "rgba(20,26,115,0.18)",
+  inputText: "#2A2150",
+  placeholder: "#6F6990",
+  icon: "#5F5A7D",
+  iconFocus: NAVY,
+  toggleBg: "#EFECF8",
+  pillBg: NAVY,
+  toggleText: "#5F5A7D",
+  toggleActiveText: "#FFFFFF",
+  btnBg: NAVY,
+  btnText: "#FFFFFF",
+  link: "#8A5A00",
+  linkStrong: NAVY,
+  checkBorder: "#8E88AD",
+  checkActiveBg: NAVY,
+  checkActiveIcon: "#FFFFFF",
+  checkText: "#5D5A78",
+  errBg: "#FEF2F2",
+  errText: "#B91C1C",
+  okBg: "#F0FDF4",
+  okText: "#15803D",
+  iconCircle: "#EFECF8",
+  otpIconCircle: "#F3EEFF",
+  blobA: "rgba(20,26,115,0.06)",
+  blobB: "rgba(235,169,55,0.14)",
+  ringA: "rgba(20,26,115,0.10)",
+  ringB: "rgba(235,169,55,0.35)",
+  dotsA: "rgba(20,26,115,0.16)",
+  dotsB: "rgba(235,169,55,0.4)",
+};
+
+type Theme = typeof LIGHT;
+
+const DARK: Theme = {
+  isDark: true,
+  pageBg: "#0A0E2B",
+  cardBg: "#141941",
+  cardBorder: "rgba(255,255,255,0.10)",
+  shadow: "#000000",
+  title: "#FFFFFF",
+  label: "#C7CBFF",
+  body: "#B5B9E6",
+  fieldBg: "#1B2152",
+  fieldBgFocus: "#1F2660",
+  inputBorder: "#6A71B5",
+  inputBorderFocus: GOLD,
+  focusRing: "rgba(235,169,55,0.28)",
+  inputText: "#FFFFFF",
+  placeholder: "#9CA2D9",
+  icon: "#B5B9E6",
+  iconFocus: GOLD,
+  toggleBg: "#1B2152",
+  pillBg: GOLD,
+  toggleText: "#B5B9E6",
+  toggleActiveText: NAVY_DEEP,
+  btnBg: GOLD,
+  btnText: NAVY_DEEP,
+  link: GOLD,
+  linkStrong: GOLD,
+  checkBorder: "#6A71B5",
+  checkActiveBg: GOLD,
+  checkActiveIcon: NAVY_DEEP,
+  checkText: "#C9CCEE",
+  errBg: "rgba(248,113,113,0.14)",
+  errText: "#FCA5A5",
+  okBg: "rgba(74,222,128,0.14)",
+  okText: "#86EFAC",
+  iconCircle: "#1B2152",
+  otpIconCircle: "#1B2152",
+  blobA: "rgba(255,255,255,0.04)",
+  blobB: "rgba(235,169,55,0.10)",
+  ringA: "rgba(255,255,255,0.08)",
+  ringB: "rgba(235,169,55,0.30)",
+  dotsA: "rgba(255,255,255,0.14)",
+  dotsB: "rgba(235,169,55,0.35)",
+};
 
 // ─── Decorative helpers (UI only) ───────────────────────────────
 
@@ -83,7 +172,7 @@ function DotGrid({
   );
 }
 
-// Photo + a LIGHT navy tint so the picture stays visible
+// Photo + navy tint so the picture stays visible
 function BackgroundPhoto() {
   return (
     <>
@@ -111,20 +200,21 @@ function BackgroundPhoto() {
   );
 }
 
-// Circles, rings, dots and sparkles that sit on top of the photo panel
+// Circles, rings, dots and sparkles over the photo.
+// overflow:hidden stops the oversized rings from widening the page.
 function PhotoDecor() {
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={s.dRingBig} />
-      <View style={s.dRingMid} />
-      <View style={s.dRingSmall} />
-      <View style={s.dGoldBlob} />
-      <View style={s.dWhiteBlob} />
-      <View style={s.dDiamondA} />
-      <View style={s.dDiamondB} />
-      <View style={s.dDotGold1} />
-      <View style={s.dDotGold2} />
-      <View style={s.dDotWhite} />
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
+      <View style={base.dRingBig} />
+      <View style={base.dRingMid} />
+      <View style={base.dRingSmall} />
+      <View style={base.dGoldBlob} />
+      <View style={base.dWhiteBlob} />
+      <View style={base.dDiamondA} />
+      <View style={base.dDiamondB} />
+      <View style={base.dDotGold1} />
+      <View style={base.dDotGold2} />
+      <View style={base.dDotWhite} />
       <DotGrid rows={5} cols={5} color="rgba(255,255,255,0.35)" style={{ top: 34, left: 34 }} />
       <DotGrid rows={4} cols={6} color="rgba(235,169,55,0.55)" style={{ bottom: 70, right: 34 }} />
       <MaterialIcons
@@ -143,22 +233,24 @@ function PhotoDecor() {
   );
 }
 
-// Soft blobs behind the white form panel so it isn't bland
-function FormPanelDecor() {
+// Soft shapes behind the form panel (theme aware)
+function FormPanelDecor({ T }: { T: Theme }) {
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={s.fBlobTop} />
-      <View style={s.fBlobBottom} />
-      <View style={s.fRingTop} />
-      <View style={s.fRingBottom} />
-      <DotGrid rows={5} cols={5} color="rgba(20,26,115,0.16)" style={{ top: 30, left: 30 }} />
-      <DotGrid rows={4} cols={5} color="rgba(235,169,55,0.4)" style={{ bottom: 30, right: 30 }} />
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
+      <View style={[base.fBlobTop, { backgroundColor: T.blobA }]} />
+      <View style={[base.fBlobBottom, { backgroundColor: T.blobB }]} />
+      <View style={[base.fRingTop, { borderColor: T.ringA }]} />
+      <View style={[base.fRingBottom, { borderColor: T.ringB }]} />
+      <DotGrid rows={5} cols={5} color={T.dotsA} style={{ top: 30, left: 30 }} />
+      <DotGrid rows={4} cols={5} color={T.dotsB} style={{ bottom: 30, right: 30 }} />
     </View>
   );
 }
 
-// Logo as a filled circle: the image fills the whole circle edge to edge.
+// Logo in a circle. The image is drawn "contain" inside a square box that is
+// centered in the circle, so it can never be cropped or pushed to one side.
 function LogoMark({ size, border = 3 }: { size: number; border?: number }) {
+  const inner = size - border * 2;
   return (
     <View
       style={{
@@ -170,6 +262,8 @@ function LogoMark({ size, border = 3 }: { size: number; border?: number }) {
         borderColor: GOLD,
         backgroundColor: NAVY_DEEP,
         alignSelf: "center",
+        alignItems: "center",
+        justifyContent: "center",
         shadowColor: "#000",
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.3,
@@ -179,16 +273,22 @@ function LogoMark({ size, border = 3 }: { size: number; border?: number }) {
     >
       <Image
         source={LOGO}
-        style={{ width: "100%", height: "100%" }}
-        resizeMode="cover"
+        resizeMode="contain"
         accessibilityLabel="CITC-APP logo"
+        style={{
+          width: inner * LOGO_SCALE,
+          height: inner * LOGO_SCALE,
+          transform: [
+            { translateX: inner * LOGO_NUDGE.x },
+            { translateY: inner * LOGO_NUDGE.y },
+          ],
+        }}
       />
     </View>
   );
 }
 
-// Safety net: only scales down if the window is too short for the form,
-// so the form never scrolls. On normal screens the scale stays at 1.
+// Safety net: only scales down if the window is too short for the form.
 function FitToHeight({ children, pad = 16 }: { children: ReactNode; pad?: number }) {
   const [boxH, setBoxH] = useState(0);
   const [contentH, setContentH] = useState(0);
@@ -220,11 +320,13 @@ const noWebOutline =
   Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : {};
 
 export default function LoginScreen() {
-
-  const colorScheme = useColorScheme() ?? "light";
-  const colors      = Colors[colorScheme as "light" | "dark"];
+  // Follows the user's browser / OS setting
+  const scheme = useColorScheme();
+  const T = scheme === "dark" ? DARK : LIGHT;
+  const s = useMemo(() => createStyles(T), [T]);
 
   const { setUser } = useAuth();
+  const { width, height } = useWindowDimensions();
 
   // ── State ────────────────────────────────────────────────────
   const [tab, setTab] = useState<"login" | "signup">("login");
@@ -274,24 +376,57 @@ export default function LoginScreen() {
   const [otpLoading, setOtpLoading] = useState(false);
   const [otpError, setOtpError] = useState("");
 
+  // ── Layout / density ─────────────────────────────────────────
+  const isWide = width >= WIDE_BREAKPOINT;
+  const half = width / 2;
+  const slide = useRef(new Animated.Value(0)).current;
+
+  const tight = height < 700;
+  const compact = height < 800;
+  const slim = width < 360;
+
+  const d = {
+    gap: tight ? 7 : compact ? 9 : 11,
+    pad: tight ? 7 : compact ? 8 : 9,
+    fieldH: tight ? 38 : compact ? 40 : 44,
+    logo: tight ? 56 : compact ? 64 : 72,
+    toggleMB: tight ? 10 : compact ? 12 : 14,
+    cardPad: slim ? 14 : tight ? 16 : compact ? 20 : 24,
+    btnPad: tight ? 9 : compact ? 10 : 12,
+    btnMin: tight ? 38 : compact ? 40 : 44,
+    edge: slim ? 12 : 20,
+    topPad: tight ? 16 : 28,
+    bottomPad: tight ? 16 : 28,
+    brandLogo: tight ? 64 : compact ? 80 : 96,
+    brandMB: tight ? 10 : compact ? 14 : 18,
+  };
+  const btnDensity = { paddingVertical: d.btnPad, minHeight: d.btnMin };
+
+  // Web only: make the page fill the window, hide sideways overflow,
+  // match the browser color scheme and the autofill colors.
   useEffect(() => {
     if (Platform.OS !== "web") return;
-    const id = "citc-autofill-fix";
-    if (document.getElementById(id)) return;
     const st = document.createElement("style");
-    st.id = id;
+    st.id = "citc-login-web-fix";
+    const bg = isWide ? T.pageBg : NAVY_DEEP;
     st.innerHTML = `
+      html, body, #root { height: 100%; margin: 0; background: ${bg}; }
+      body { overflow-x: hidden; }
+      :root { color-scheme: ${T.isDark ? "dark" : "light"}; }
       input:-webkit-autofill,
       input:-webkit-autofill:hover,
       input:-webkit-autofill:focus {
-        -webkit-box-shadow: 0 0 0 1000px #FAF9FE inset !important;
-        -webkit-text-fill-color: #3A2E63 !important;
-        caret-color: #3A2E63;
+        -webkit-box-shadow: 0 0 0 1000px ${T.fieldBg} inset !important;
+        -webkit-text-fill-color: ${T.inputText} !important;
+        caret-color: ${T.inputText};
         transition: background-color 9999s ease-in-out 0s;
       }
     `;
     document.head.appendChild(st);
-  }, []);
+    return () => {
+      st.remove();
+    };
+  }, [T, isWide]);
 
   useEffect(() => {
     const saved = getRememberedId();
@@ -328,7 +463,7 @@ export default function LoginScreen() {
 
     try {
       setIsLoggingIn(true);
-      setMessage({ type: "success", text: "Logging you in..." });
+      setMessage({ type: "success", text: "Logging you in" });
 
       const result = await loginUser(idNumber, password);
       const roleId = Number((result as any).role_id);
@@ -458,27 +593,6 @@ export default function LoginScreen() {
     }
   }
 
-  // ── Layout + slide animation ─────────────────────────────────
-  const { width, height } = useWindowDimensions();
-  const isWide = width >= WIDE_BREAKPOINT;
-  const half = width / 2;
-  const slide = useRef(new Animated.Value(0)).current;
-
-  // Compact by default so the card is not too long / too short / too wide.
-  const tight = height < 700;
-  const compact = height < 800;
-  const d = {
-    gap: tight ? 7 : compact ? 9 : 11,
-    pad: tight ? 7 : compact ? 8 : 9,
-    fieldH: tight ? 38 : compact ? 40 : 44,
-    logo: tight ? 56 : compact ? 64 : 72,
-    toggleMB: tight ? 10 : compact ? 12 : 14,
-    cardPad: tight ? 16 : compact ? 20 : 24,
-    btnPad: tight ? 9 : compact ? 10 : 12,
-    btnMin: tight ? 38 : compact ? 40 : 44,
-  };
-  const btnDensity = { paddingVertical: d.btnPad, minHeight: d.btnMin };
-
   function goMode(next: "auth" | "track") {
     if (next === mode) return;
     setMode(next);
@@ -501,6 +615,7 @@ export default function LoginScreen() {
     setTrackMessage({ type: "success", text: "Tracking lookup is coming soon." });
   }
 
+  // ── Render helpers ───────────────────────────────────────────
   const fieldStyle = (key: string) => [
     s.inputRow,
     { minHeight: d.fieldH },
@@ -528,13 +643,19 @@ export default function LoginScreen() {
       <View style={[s.field, { marginBottom: d.gap }]}>
         <Text style={s.label} nativeID={o.id + "Label"}>{o.label}</Text>
         <View style={fieldStyle(o.id)}>
-          <MaterialIcons name={o.icon} size={18} color={focusedField === o.id ? NAVY : MUTED} style={s.inputIcon} />
+          <MaterialIcons
+            name={o.icon}
+            size={18}
+            color={focusedField === o.id ? T.iconFocus : T.icon}
+            style={s.inputIcon}
+          />
           <TextInput
             ref={o.inputRef}
             accessibilityLabel={o.label}
             style={[s.input, { paddingVertical: d.pad }, noWebOutline]}
             placeholder={o.placeholder}
-            placeholderTextColor="#7A749A"
+            placeholderTextColor={T.placeholder}
+            keyboardAppearance={T.isDark ? "dark" : "light"}
             value={o.value}
             onChangeText={o.onChange}
             onFocus={() => setFocusedField(o.id)}
@@ -556,7 +677,7 @@ export default function LoginScreen() {
               <MaterialIcons
                 name={o.shown ? "visibility-off" : "visibility"}
                 size={20}
-                color={MUTED}
+                color={T.icon}
               />
             </TouchableOpacity>
           )}
@@ -567,31 +688,32 @@ export default function LoginScreen() {
 
   function renderMessage(m: { type: "error" | "success"; text: string } | null) {
     if (!m) return null;
+    const isErr = m.type === "error";
     return (
       <View
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
-        style={[s.msg, { marginTop: compact ? 10 : 12 }, m.type === "error" ? s.msgErr : s.msgOk]}
+        style={[s.msg, { marginTop: compact ? 10 : 12 }, isErr ? s.msgErr : s.msgOk]}
       >
         <MaterialIcons
-          name={m.type === "error" ? "error-outline" : "check-circle"}
+          name={isErr ? "error-outline" : "check-circle"}
           size={16}
-          color={m.type === "error" ? "#B91C1C" : "#15803D"}
+          color={isErr ? T.errText : T.okText}
           style={{ marginRight: 6 }}
         />
-        <Text style={m.type === "error" ? s.msgErrText : s.msgOkText}>{m.text}</Text>
+        <Text style={[s.msgText, { color: isErr ? T.errText : T.okText }]}>{m.text}</Text>
       </View>
     );
   }
 
-  // Small text link used to flip between the account form and guest tracking
+  // Link that flips between the account form and guest tracking
   function renderSwitchLink(target: "auth" | "track", onDark = false) {
     const toTrack = target === "track";
-    const base = onDark ? "#fff" : MUTED;
-    const strong = onDark ? GOLD : NAVY;
+    const baseColor = onDark ? "#FFFFFF" : T.body;
+    const strong = onDark ? GOLD : T.linkStrong;
     return (
       <TouchableOpacity
-        style={s.switchLink}
+        style={base.switchLink}
         accessibilityRole="button"
         onPress={() => goMode(target)}
         activeOpacity={0.7}
@@ -601,7 +723,7 @@ export default function LoginScreen() {
           size={16}
           color={strong}
         />
-        <Text style={[s.switchLinkText, { color: base }]}>
+        <Text style={[base.switchLinkText, { color: baseColor }]}>
           {toTrack ? "Have a tracking code? " : "Back to "}
           <Text style={{ color: strong, fontWeight: "700", textDecorationLine: "underline" }}>
             {toTrack ? "Track a document" : "Login"}
@@ -672,6 +794,7 @@ export default function LoginScreen() {
             <TouchableOpacity
               onPress={() => setShowForgot(true)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={s.forgotWrap}
             >
               <Text style={s.forgot}>Forgot password?</Text>
             </TouchableOpacity>
@@ -683,7 +806,7 @@ export default function LoginScreen() {
               disabled={isLoggingIn}
             >
               {isLoggingIn ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={T.btnText} />
               ) : (
                 <Text style={s.btnText}>Log In</Text>
               )}
@@ -725,7 +848,7 @@ export default function LoginScreen() {
               icon: "lock-outline",
               value: signupForm.password,
               onChange: (v) => setSignupForm({ ...signupForm, password: v }),
-              placeholder: "Create a Password (min. 8 characters)",
+              placeholder: slim ? "Create a Password" : "Create a Password (min. 8 characters)",
               secure: true,
               shown: showSignupPassword,
               onToggle: () => setShowSignupPassword(!showSignupPassword),
@@ -758,7 +881,9 @@ export default function LoginScreen() {
               activeOpacity={0.7}
             >
               <View style={[s.checkbox, termsAccepted && s.checkboxActive]}>
-                {termsAccepted && <MaterialIcons name="check" size={13} color="#fff" />}
+                {termsAccepted && (
+                  <MaterialIcons name="check" size={13} color={T.checkActiveIcon} />
+                )}
               </View>
               <Text style={s.checkLabel}>
                 I have read and accepted the{" "}
@@ -775,7 +900,7 @@ export default function LoginScreen() {
               disabled={isSigningUp || !termsAccepted}
             >
               {isSigningUp ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={T.btnText} />
               ) : (
                 <Text style={s.btnText}>Create Account</Text>
               )}
@@ -791,9 +916,9 @@ export default function LoginScreen() {
   function renderTrackBlock() {
     return (
       <>
-        <View style={[s.trackHead, { marginBottom: compact ? 12 : 16 }]}>
+        <View style={[base.trackHead, { marginBottom: compact ? 12 : 16 }]}>
           <View style={s.trackIcon}>
-            <MaterialIcons name="qr-code-scanner" size={26} color={NAVY} />
+            <MaterialIcons name="qr-code-scanner" size={26} color={T.title} />
           </View>
           <Text style={s.trackTitle}>Track a Document</Text>
           <Text style={s.trackDesc}>
@@ -841,16 +966,16 @@ export default function LoginScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={{ flex: 1 }}
         >
-          <Pressable style={s.otpOverlay} onPress={() => setShowOtpModal(false)}>
+          <Pressable style={base.otpOverlay} onPress={() => setShowOtpModal(false)}>
             <Pressable style={s.otpCard} onPress={() => {}}>
 
               <TouchableOpacity style={s.otpCloseBtn} onPress={() => setShowOtpModal(false)}>
-                <MaterialIcons name="chevron-left" size={20} color={NAVY_DEEP} />
+                <MaterialIcons name="chevron-left" size={20} color={T.title} />
                 <Text style={s.otpCloseText}>Verify Email</Text>
               </TouchableOpacity>
 
               <View style={s.otpIconCircle}>
-                <MaterialIcons name="dialpad" size={40} color={NAVY_DEEP} />
+                <MaterialIcons name="dialpad" size={40} color={T.title} />
               </View>
 
               <Text style={s.otpTitle}>Check Your Email</Text>
@@ -860,11 +985,12 @@ export default function LoginScreen() {
               </Text>
 
               <View style={s.otpInputWrap}>
-                <MaterialIcons name="lock-outline" size={18} color={NAVY_DEEP} style={s.inputIcon} />
+                <MaterialIcons name="lock-outline" size={18} color={T.icon} style={s.inputIcon} />
                 <TextInput
                   style={[s.otpInput, noWebOutline]}
                   placeholder="Enter 6-digit OTP"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={T.placeholder}
+                  keyboardAppearance={T.isDark ? "dark" : "light"}
                   value={otp}
                   onChangeText={(v) => { setOtp(v); setOtpError(""); }}
                   keyboardType="numeric"
@@ -880,7 +1006,7 @@ export default function LoginScreen() {
                 disabled={otp.length < 6 || otpLoading}
               >
                 {otpLoading ? (
-                  <ActivityIndicator color="#fff" />
+                  <ActivityIndicator color={T.btnText} />
                 ) : (
                   <Text style={s.btnText}>Verify OTP</Text>
                 )}
@@ -904,6 +1030,9 @@ export default function LoginScreen() {
     </>
   );
 
+  // Web: guarantee the root fills the window so no blank band shows below
+  const webFill = Platform.OS === "web" ? { minHeight: height } : null;
+
   // ── Wide layout (desktop / web) ──────────────────────────────
   if (isWide) {
     const authOpacity = slide.interpolate({
@@ -919,9 +1048,8 @@ export default function LoginScreen() {
       outputRange: [0, half],
     });
 
-    // Logo + app name, centered above each form card
     const formBrand = (
-      <View style={[s.formBrand, { marginBottom: compact ? 12 : 16 }]}>
+      <View style={[base.formBrand, { marginBottom: compact ? 12 : 16 }]}>
         <LogoMark size={d.logo} border={2} />
         <Text style={s.formAppName}>{APP_NAME}</Text>
       </View>
@@ -930,22 +1058,21 @@ export default function LoginScreen() {
     const heroLogo = height >= 760 ? 150 : height >= 640 ? 120 : 96;
 
     return (
-      <SafeAreaView style={[s.safe, { backgroundColor: PANEL_BG }]} edges={["left", "right", "bottom"]}>
-        <View style={s.wideRoot}>
+      <SafeAreaView
+        style={[s.safe, { backgroundColor: T.pageBg }, webFill]}
+        edges={["left", "right", "bottom"]}
+      >
+        <View style={[base.wideRoot, { backgroundColor: T.pageBg }]}>
 
           {/* Right half: Login / Sign Up */}
           <Animated.View
+            pointerEvents={mode === "auth" ? "auto" : "none"}
             style={[
-              s.formPanel,
-              {
-                left: half,
-                width: half,
-                opacity: authOpacity,
-                pointerEvents: mode === "auth" ? "auto" : "none",
-              },
+              base.formPanel,
+              { left: half, width: half, opacity: authOpacity, backgroundColor: T.pageBg },
             ]}
           >
-            <FormPanelDecor />
+            <FormPanelDecor T={T} />
             <FitToHeight>
               {formBrand}
               <View style={[s.formCard, { padding: d.cardPad }]}>{renderAuthBlock()}</View>
@@ -955,17 +1082,13 @@ export default function LoginScreen() {
 
           {/* Left half: guest tracking */}
           <Animated.View
+            pointerEvents={mode === "track" ? "auto" : "none"}
             style={[
-              s.formPanel,
-              {
-                left: 0,
-                width: half,
-                opacity: trackOpacity,
-                pointerEvents: mode === "track" ? "auto" : "none",
-              },
+              base.formPanel,
+              { left: 0, width: half, opacity: trackOpacity, backgroundColor: T.pageBg },
             ]}
           >
-            <FormPanelDecor />
+            <FormPanelDecor T={T} />
             <FitToHeight>
               {formBrand}
               <View style={[s.formCard, { padding: d.cardPad }]}>{renderTrackBlock()}</View>
@@ -975,36 +1098,38 @@ export default function LoginScreen() {
 
           {/* Sliding photo + intro panel */}
           <Animated.View
-            style={[s.overlay, { width: half, transform: [{ translateX: overlayX }] }]}
+            style={[base.overlay, { width: half, transform: [{ translateX: overlayX }] }]}
           >
             {PANEL_IMAGE ? <BackgroundPhoto /> : null}
             <PhotoDecor />
 
-            <View style={s.overlayContent}>
+            <View style={base.overlayContent}>
               <LogoMark size={heroLogo} border={4} />
-              <Text style={s.ovName}>{APP_NAME}</Text>
-              <View style={s.goldRule} />
-              <Text style={s.ovTitle}>Academic procedures, made simple.</Text>
-              <Text style={s.ovSub}>
+              <Text style={base.ovName}>{APP_NAME}</Text>
+              <View style={base.goldRule} />
+              <Text style={base.ovTitle}>Academic procedures, made simple.</Text>
+              <Text style={base.ovSub}>
                 Know what to do, where to go and what to bring — from
                 submission to release, all in one place.
               </Text>
 
               {height >= 700 && (
-                <View style={s.featureList}>
+                <View style={base.featureList}>
                   {FEATURES.map((f) => (
-                    <View key={f.text} style={s.featureRow}>
-                      <View style={s.featureIcon}>
+                    <View key={f.text} style={base.featureRow}>
+                      <View style={base.featureIcon}>
                         <MaterialIcons name={f.icon} size={18} color={GOLD} />
                       </View>
-                      <Text style={s.featureText}>{f.text}</Text>
+                      <Text style={base.featureText}>{f.text}</Text>
                     </View>
                   ))}
                 </View>
               )}
             </View>
 
-            <Text style={s.ovFooter}>USTP-CDO · College of Information Technology and Computing</Text>
+            <Text style={base.ovFooter}>
+              USTP-CDO · College of Information Technology and Computing
+            </Text>
           </Animated.View>
         </View>
 
@@ -1015,8 +1140,10 @@ export default function LoginScreen() {
 
   // ── Narrow layout (phones / small windows) ───────────────────
   return (
-    <SafeAreaView style={[s.safe, { backgroundColor: NAVY_DEEP }]} edges={["left", "right", "bottom"]}>
-
+    <SafeAreaView
+      style={[s.safe, { backgroundColor: NAVY_DEEP }, webFill]}
+      edges={["top", "left", "right", "bottom"]}
+    >
       {PANEL_IMAGE ? <BackgroundPhoto /> : null}
       <PhotoDecor />
 
@@ -1025,15 +1152,27 @@ export default function LoginScreen() {
         style={{ flex: 1 }}
       >
         <ScrollView
-          contentContainerStyle={s.scroll}
+          contentContainerStyle={[
+            s.scroll,
+            {
+              paddingHorizontal: d.edge,
+              paddingTop: d.topPad,
+              paddingBottom: d.bottomPad,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
 
           {/* ── Brand mark ── */}
-          <View style={s.brandWrap}>
-            <LogoMark size={compact ? 84 : 96} border={3} />
-            <Text style={s.brandTitle} accessibilityRole="header">Academic Procedure Portal</Text>
+          <View style={[s.brandWrap, { marginBottom: d.brandMB }]}>
+            <LogoMark size={d.brandLogo} border={3} />
+            <Text
+              style={[s.brandTitle, { marginTop: tight ? 8 : 12, fontSize: slim ? 18 : 20 }]}
+              accessibilityRole="header"
+            >
+              Academic Procedure Portal
+            </Text>
             <Text style={s.brandSub}>College of Information Technology and Computing</Text>
           </View>
 
@@ -1050,21 +1189,9 @@ export default function LoginScreen() {
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────
-const s = StyleSheet.create({
-
-  safe: { flex: 1 },
-
-  scroll: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-    paddingTop: 32,
-    paddingBottom: 40,
-  },
-
-  // ── Photo-panel decorations ────────────────────────────────────────────
+// ── Static styles (no colors that depend on light/dark) ───────
+const base = StyleSheet.create({
+  // Photo-panel decorations
   dRingBig: {
     position: "absolute",
     width: 460,
@@ -1162,13 +1289,12 @@ const s = StyleSheet.create({
     right: "10%",
   },
 
-  // ── Form-panel decorations ─────────────────────────────────────────────
+  // Form-panel decorations (colors are applied inline from the theme)
   fBlobTop: {
     position: "absolute",
     width: 340,
     height: 340,
     borderRadius: 170,
-    backgroundColor: "rgba(20,26,115,0.06)",
     top: -130,
     right: -110,
   },
@@ -1177,7 +1303,6 @@ const s = StyleSheet.create({
     width: 280,
     height: 280,
     borderRadius: 140,
-    backgroundColor: "rgba(235,169,55,0.14)",
     bottom: -110,
     left: -90,
   },
@@ -1187,7 +1312,6 @@ const s = StyleSheet.create({
     height: 200,
     borderRadius: 100,
     borderWidth: 1.5,
-    borderColor: "rgba(20,26,115,0.10)",
     top: -50,
     right: 30,
   },
@@ -1197,199 +1321,24 @@ const s = StyleSheet.create({
     height: 150,
     borderRadius: 75,
     borderWidth: 1.5,
-    borderColor: "rgba(235,169,55,0.35)",
     bottom: 30,
     right: -50,
   },
 
-  // ── Brand mark (narrow) ────────────────────────────────────────────────
-  brandWrap: { alignItems: "center", marginBottom: 18 },
-  brandTitle: {
-    color: "#fff",
-    fontSize: 20,
-    fontWeight: "700",
-    marginTop: 12,
-    textAlign: "center",
-  },
-  brandSub: {
-    color: "rgba(255,255,255,0.92)",
-    fontSize: 13,
-    marginTop: 4,
-    textAlign: "center",
-    maxWidth: 280,
-  },
-
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 24,
-    padding: 24,
-    width: "100%",
-    maxWidth: 380,
-    elevation: 6,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.14,
-    shadowRadius: 22,
-  },
-
-  toggleWrap: {
-    backgroundColor: "#EFECF8",
-    borderRadius: 100,
-    padding: 4,
-    flexDirection: "row",
-    position: "relative",
-    marginBottom: 14,
-  },
-
-  pill: {
-    position: "absolute",
-    top: 4,
-    left: 4,
-    width: "50%",
-    height: "98%",
-    backgroundColor: NAVY,
-    borderRadius: 100,
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-  },
-  pillRight: { left: "51%" },
-
-  toggleBtn:    { flex: 1, paddingVertical: 9, minHeight: 38, alignItems: "center", justifyContent: "center", zIndex: 1 },
-  toggleText:   { fontSize: 14, fontWeight: "600", color: "#5F5A7D" },
-  toggleActive: { color: "#fff", fontWeight: "700" },
-
-  field: { marginBottom: 11 },
-  label: {
-    fontSize: 11,
-    fontWeight: "700",
-    marginBottom: 5,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    color: NAVY,
-  },
-
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: INPUT_BD,
-    borderRadius: 12,
-    backgroundColor: FIELD_BG,
-    paddingHorizontal: 12,
-    minHeight: 44,
-  },
-  inputRowFocused: {
-    borderColor: NAVY,
-    backgroundColor: "#fff",
-    ...(Platform.OS === "web"
-      ? ({ boxShadow: "0 0 0 3px rgba(20,26,115,0.18)" } as any)
-      : {}),
-  },
-  inputIcon: { marginRight: 8 },
-  input: {
-    flex: 1,
-    fontSize: 14,
-    color: "#2A2150",
-    paddingVertical: 9,
-  },
-
-  forgot: {
-    fontSize: 12,
-    fontWeight: "700",
-    textAlign: "right",
-    marginBottom: 12,
-    marginTop: -2,
-    color: GOLD_TEXT,
-    textDecorationLine: "underline",
-  },
-
-  btn: {
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 2,
-    minHeight: 44,
-    backgroundColor: NAVY,
-    elevation: 3,
-    shadowColor: NAVY,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  btnText: {
-    color: "#fff",
-    fontSize: 15,
-    fontWeight: "700",
-    letterSpacing: 0.3,
-  },
-
-  // ── Terms checkbox row (signup) ─────────────────────────────────────────
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 12,
-    gap: 10,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderWidth: 1.5,
-    borderColor: INPUT_BD,
-    borderRadius: 6,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 1,
-    flexShrink: 0,
-  },
-  checkboxActive: {
-    backgroundColor: NAVY,
-    borderColor: NAVY,
-  },
-  checkLabel: {
-    flex: 1,
-    fontSize: 12,
-    color: "#5D5A78",
-    lineHeight: 17,
-  },
-  checkLink: {
-    fontWeight: "700",
-    color: NAVY,
-    textDecorationLine: "underline",
-  },
-
-  msg: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    padding: 10,
-    marginTop: 12,
-  },
-  msgErr:     { backgroundColor: "#FEF2F2" },
-  msgOk:      { backgroundColor: "#F0FDF4" },
-  msgErrText: { color: "#B91C1C", fontSize: 13, fontWeight: "500" },
-  msgOkText:  { color: "#15803D", fontSize: 13, fontWeight: "500" },
-
-  // ── Switch link (Track a document / Back to Login) ───────────────────────
+  // Switch link
   switchLink: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexWrap: "wrap",
     gap: 6,
-    marginTop: 14,
+    marginTop: 12,
     paddingVertical: 6,
     paddingHorizontal: 8,
   },
-  switchLinkText: { fontSize: 13, fontWeight: "500" },
+  switchLinkText: { fontSize: 13, fontWeight: "500", textAlign: "center" },
 
-  // ── Signup OTP modal ─────────────────────────────────────────────────────
+  // OTP backdrop
   otpOverlay: {
     flex: 1,
     backgroundColor: "rgba(13,19,84,0.55)",
@@ -1397,139 +1346,16 @@ const s = StyleSheet.create({
     alignItems: "center",
     padding: 24,
   },
-  otpCard: {
-    backgroundColor: "#fff",
-    borderRadius: 24,
-    padding: 28,
-    paddingTop: 20,
-    width: "100%",
-    maxWidth: 400,
-    alignItems: "center",
-    elevation: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-  },
-  otpCloseBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    marginBottom: 20,
-    gap: 4,
-  },
-  otpCloseText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: NAVY_DEEP,
-  },
-  otpIconCircle: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: "#F3EEFF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 20,
-  },
-  otpTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: NAVY_DEEP,
-    marginBottom: 10,
-  },
-  otpSub: {
-    fontSize: 13,
-    color: NAVY_DEEP,
-    lineHeight: 20,
-    marginBottom: 20,
-    textAlign: "center",
-  },
-  otpEmail: {
-    fontWeight: "700",
-    color: NAVY_DEEP,
-  },
-  otpInputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    width: "100%",
-    borderWidth: 1.5,
-    borderColor: FIELD_BD,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 6,
-    backgroundColor: FIELD_BG,
-  },
-  otpInput: {
-    flex: 1,
-    fontSize: 14,
-    color: "#3A2E63",
-    paddingVertical: 0,
-  },
-  otpErrorText: {
-    color: "#B91C1C",
-    fontSize: 12,
-    marginBottom: 10,
-    alignSelf: "flex-start",
-  },
 
-  otpVerifyBtn: {
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 26,
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-    marginTop: 10,
-    minHeight: 42,
-    backgroundColor: NAVY,
-    elevation: 3,
-    shadowColor: NAVY,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-  },
-  otpResendWrap: {
-    marginTop: 14,
-    paddingVertical: 4,
-  },
-  otpResend: {
-    color: GOLD_TEXT,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  // ── Wide (split) layout ──────────────────────────────────────────────────
-  wideRoot: { flex: 1, position: "relative", overflow: "hidden", backgroundColor: PANEL_BG },
+  // Wide (split) layout
+  wideRoot: { flex: 1, position: "relative", overflow: "hidden" },
   formPanel: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    backgroundColor: PANEL_BG,
     overflow: "hidden",
   },
   formBrand: { alignItems: "center", justifyContent: "center", alignSelf: "center", width: "100%" },
-  formAppName: {
-    marginTop: 8,
-    fontSize: 15,
-    fontWeight: "800",
-    color: NAVY_DEEP,
-    letterSpacing: 0.8,
-    textAlign: "center",
-  },
-  formCard: {
-    width: "100%",
-    backgroundColor: "#fff",
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "#ECEAF4",
-    shadowColor: NAVY_DEEP,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.10,
-    shadowRadius: 30,
-    elevation: 5,
-  },
 
   overlay: {
     position: "absolute",
@@ -1584,17 +1410,311 @@ const s = StyleSheet.create({
     fontSize: 12,
   },
 
-  // ── Guest tracking ───────────────────────────────────────────────────────
   trackHead: { alignItems: "center" },
-  trackIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#EFECF8",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  trackTitle: { fontSize: 18, fontWeight: "700", color: NAVY_DEEP, marginTop: 8 },
-  trackDesc: { fontSize: 13, color: MUTED, lineHeight: 18, textAlign: "center", marginTop: 5 },
-
 });
+
+// ── Themed styles ─────────────────────────────────────────────
+const createStyles = (T: Theme) =>
+  StyleSheet.create({
+    // overflow hidden: nothing (rings, shadows) can widen the page
+    safe: { flex: 1, overflow: "hidden" },
+
+    scroll: {
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    // Brand mark (narrow)
+    brandWrap: { alignItems: "center", width: "100%" },
+    brandTitle: {
+      color: "#fff",
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    brandSub: {
+      color: "rgba(255,255,255,0.92)",
+      fontSize: 13,
+      marginTop: 4,
+      textAlign: "center",
+      maxWidth: 280,
+    },
+
+    card: {
+      backgroundColor: T.cardBg,
+      borderRadius: 24,
+      width: "100%",
+      maxWidth: 400,
+      borderWidth: 1,
+      borderColor: T.cardBorder,
+      elevation: 6,
+      shadowColor: T.shadow,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: T.isDark ? 0.4 : 0.14,
+      shadowRadius: 22,
+    },
+    formCard: {
+      width: "100%",
+      backgroundColor: T.cardBg,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: T.cardBorder,
+      shadowColor: T.shadow,
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: T.isDark ? 0.4 : 0.10,
+      shadowRadius: 30,
+      elevation: 5,
+    },
+    formAppName: {
+      marginTop: 8,
+      fontSize: 15,
+      fontWeight: "800",
+      color: T.title,
+      letterSpacing: 0.8,
+      textAlign: "center",
+    },
+
+    // Toggle
+    toggleWrap: {
+      backgroundColor: T.toggleBg,
+      borderRadius: 100,
+      padding: 4,
+      flexDirection: "row",
+      position: "relative",
+    },
+    pill: {
+      position: "absolute",
+      top: 4,
+      left: 4,
+      width: "50%",
+      height: "98%",
+      backgroundColor: T.pillBg,
+      borderRadius: 100,
+      elevation: 2,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.15,
+      shadowRadius: 4,
+    },
+    pillRight: { left: "51%" },
+    toggleBtn: {
+      flex: 1,
+      paddingVertical: 9,
+      minHeight: 38,
+      alignItems: "center",
+      justifyContent: "center",
+      zIndex: 1,
+    },
+    toggleText: { fontSize: 14, fontWeight: "600", color: T.toggleText },
+    toggleActive: { color: T.toggleActiveText, fontWeight: "700" },
+
+    // Fields. minWidth:0 stops the input's built-in width from stretching the card.
+    field: { width: "100%", minWidth: 0 },
+    label: {
+      fontSize: 11,
+      fontWeight: "700",
+      marginBottom: 5,
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
+      color: T.label,
+    },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      width: "100%",
+      minWidth: 0,
+      borderWidth: 1.5,
+      borderColor: T.inputBorder,
+      borderRadius: 12,
+      backgroundColor: T.fieldBg,
+      paddingHorizontal: 12,
+    },
+    inputRowFocused: {
+      borderColor: T.inputBorderFocus,
+      backgroundColor: T.fieldBgFocus,
+      ...(Platform.OS === "web"
+        ? ({ boxShadow: `0 0 0 3px ${T.focusRing}` } as any)
+        : {}),
+    },
+    inputIcon: { marginRight: 8 },
+    input: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 14,
+      color: T.inputText,
+    },
+
+    forgotWrap: { alignSelf: "flex-end", marginBottom: 12, marginTop: -2 },
+    forgot: {
+      fontSize: 12,
+      fontWeight: "700",
+      color: T.link,
+      textDecorationLine: "underline",
+    },
+
+    btn: {
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 2,
+      backgroundColor: T.btnBg,
+      elevation: 3,
+      shadowColor: T.btnBg,
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+    },
+    btnDisabled: { opacity: 0.6 },
+    btnText: {
+      color: T.btnText,
+      fontSize: 15,
+      fontWeight: "700",
+      letterSpacing: 0.3,
+    },
+
+    // Terms checkbox
+    checkRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+    },
+    checkbox: {
+      width: 20,
+      height: 20,
+      borderWidth: 1.5,
+      borderColor: T.checkBorder,
+      borderRadius: 6,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 1,
+      flexShrink: 0,
+    },
+    checkboxActive: {
+      backgroundColor: T.checkActiveBg,
+      borderColor: T.checkActiveBg,
+    },
+    checkLabel: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 12,
+      color: T.checkText,
+      lineHeight: 17,
+    },
+    checkLink: {
+      fontWeight: "700",
+      color: T.linkStrong,
+      textDecorationLine: "underline",
+    },
+
+    // Messages
+    msg: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 10,
+      padding: 10,
+    },
+    msgErr: { backgroundColor: T.errBg },
+    msgOk: { backgroundColor: T.okBg },
+    msgText: { flexShrink: 1, fontSize: 13, fontWeight: "500" },
+
+    // Guest tracking
+    trackIcon: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: T.iconCircle,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    trackTitle: { fontSize: 18, fontWeight: "700", color: T.title, marginTop: 8 },
+    trackDesc: { fontSize: 13, color: T.body, lineHeight: 18, textAlign: "center", marginTop: 5 },
+
+    // OTP modal
+    otpCard: {
+      backgroundColor: T.cardBg,
+      borderWidth: 1,
+      borderColor: T.cardBorder,
+      borderRadius: 24,
+      padding: 28,
+      paddingTop: 20,
+      width: "100%",
+      maxWidth: 400,
+      alignItems: "center",
+      elevation: 10,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.15,
+      shadowRadius: 16,
+    },
+    otpCloseBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "flex-start",
+      marginBottom: 20,
+      gap: 4,
+    },
+    otpCloseText: { fontSize: 16, fontWeight: "700", color: T.title },
+    otpIconCircle: {
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      backgroundColor: T.otpIconCircle,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 20,
+    },
+    otpTitle: { fontSize: 20, fontWeight: "700", color: T.title, marginBottom: 10 },
+    otpSub: {
+      fontSize: 13,
+      color: T.body,
+      lineHeight: 20,
+      marginBottom: 20,
+      textAlign: "center",
+    },
+    otpEmail: { fontWeight: "700", color: T.title },
+    otpInputWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      width: "100%",
+      minWidth: 0,
+      borderWidth: 1.5,
+      borderColor: T.inputBorder,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      marginBottom: 6,
+      backgroundColor: T.fieldBg,
+    },
+    otpInput: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 14,
+      color: T.inputText,
+      paddingVertical: 0,
+    },
+    otpErrorText: {
+      color: T.errText,
+      fontSize: 12,
+      marginBottom: 10,
+      alignSelf: "flex-start",
+    },
+    otpVerifyBtn: {
+      borderRadius: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 26,
+      alignItems: "center",
+      justifyContent: "center",
+      alignSelf: "center",
+      marginTop: 10,
+      minHeight: 42,
+      backgroundColor: T.btnBg,
+      elevation: 3,
+      shadowColor: T.btnBg,
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+    },
+    otpResendWrap: { marginTop: 14, paddingVertical: 4 },
+    otpResend: { color: T.link, fontSize: 14, fontWeight: "600" },
+  });
