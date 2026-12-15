@@ -27,6 +27,13 @@ interface Document {
   document_name: string;
 }
 
+const ASSIGNEE_OPTIONS = [
+  "Admin Staff 1",
+  "Admin Staff 2",
+  "Department Secretary",
+  "Office Personnel",
+];
+
 export default function TrackScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
@@ -57,6 +64,14 @@ export default function TrackScreen() {
 
   const [selectedDocumentId, setSelectedDocumentId] =
     useState<number | null>(null);
+
+  const [assigneeSelections, setAssigneeSelections] =
+    useState<Record<number, string>>({});
+
+  const [openDropdown, setOpenDropdown] = useState<{
+    documentId: number;
+    type: "assignee";
+  } | null>(null);
 
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -113,6 +128,18 @@ export default function TrackScreen() {
     if (selectedDocumentId === null) {
       setErrors(["Please select a document before proceeding."]);
       return false;
+    }
+
+    // Check if Intended For is selected
+    if (selectedDocumentId !== null) {
+      const assignee = assigneeSelections[selectedDocumentId];
+
+      if (!assignee) {
+        setErrors([
+          "Please select an intended recipient before proceeding.",
+        ]);
+        return false;
+      }
     }
 
     if (missingFields.length > 0) {
@@ -352,27 +379,196 @@ export default function TrackScreen() {
         )}
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          Available Documents
+          Attachments
         </Text>
 
-        <View style={styles.docListContainer}>
-          {documents.map((doc) => (
-            <DocList
-              key={doc.document_id}
-              icon="description"
-              text={doc.document_name}
-              selected={selectedDocumentId === doc.document_id}
-              onPress={() => {
-                setErrors([]);
 
-                if (selectedDocumentId === doc.document_id) {
-                  setSelectedDocumentId(null);
-                } else {
-                  setSelectedDocumentId(doc.document_id);
-                }
-              }}
-            />
-          ))}
+        <View style={styles.docListContainer}>
+          {documents.map((doc) => {
+            const isSelected =
+              selectedDocumentId === doc.document_id;
+
+            const renderDropdown = (
+              type: "assignee",
+              label: string,
+              options: string[],
+              selectedValue: string,
+              onSelect: (value: string) => void
+            ) => {
+              const isOpen =
+                openDropdown?.documentId === doc.document_id &&
+                openDropdown?.type === type;
+
+              return (
+                <View style={styles.dropdownGroup}>
+                  <Text
+                    style={[
+                      styles.dropdownLabel,
+                      { color: colors.text },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    style={[
+                      styles.dropdownButton,
+                      {
+                        backgroundColor: colors.background,
+                        borderColor:
+                          colorScheme === "dark"
+                            ? "#3B456B"
+                            : "#D8DEEA",
+                      },
+                    ]}
+                    onPress={() =>
+                      setOpenDropdown(
+                        isOpen
+                          ? null
+                          : {
+                            documentId: doc.document_id,
+                            type,
+                          }
+                      )
+                    }
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.dropdownValue,
+                        {
+                          color: selectedValue
+                            ? colors.text
+                            : colors.icon,
+                        },
+                      ]}
+                    >
+                      {selectedValue || "Select intended recipient"}
+                    </Text>
+
+                    <MaterialIcons
+                      name={isOpen ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                      size={22}
+                      color={colors.icon}
+                    />
+                  </TouchableOpacity>
+
+                  {isOpen && (
+                    <View
+                      style={[
+                        styles.dropdownMenu,
+                        {
+                          backgroundColor: colors.background,
+                          borderColor:
+                            colorScheme === "dark"
+                              ? "#3B456B"
+                              : "#D8DEEA",
+                        },
+                      ]}
+                    >
+                      {options.map((option) => {
+                        const isOptionSelected =
+                          selectedValue === option;
+
+                        return (
+                          <TouchableOpacity
+                            key={option}
+                            activeOpacity={0.7}
+                            style={[
+                              styles.dropdownOption,
+                              isOptionSelected && {
+                                backgroundColor:
+                                  colorScheme === "dark"
+                                    ? "#252D55"
+                                    : "#EEF1FF",
+                              },
+                            ]}
+                            onPress={() => {
+                              onSelect(option);
+                              setOpenDropdown(null);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.dropdownOptionText,
+                                {
+                                  color: colors.text,
+                                  fontWeight: isOptionSelected
+                                    ? "600"
+                                    : "400",
+                                },
+                              ]}
+                            >
+                              {option}
+                            </Text>
+
+                            {isOptionSelected && (
+                              <MaterialIcons
+                                name="check"
+                                size={18}
+                                color={colorScheme === "dark"
+                                  ? "#EBA937"
+                                  : "#141A73"}
+                              />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              );
+            };
+
+            return (
+              <React.Fragment key={doc.document_id}>
+                <DocList
+                  icon="description"
+                  text={doc.document_name}
+                  selected={isSelected}
+                  onPress={() => {
+                    setErrors([]);
+                    setOpenDropdown(null);
+
+                    setSelectedDocumentId(
+                      isSelected ? null : doc.document_id
+                    );
+                  }}
+                />
+
+                {isSelected && (
+                  <View
+                    style={[
+                      styles.documentDropdownContainer,
+                      {
+                        backgroundColor:
+                          colorScheme === "dark"
+                            ? "#171D38"
+                            : "#F8F9FD",
+                        borderColor:
+                          colorScheme === "dark"
+                            ? "#2C346B"
+                            : "#E2E8F0",
+                      },
+                    ]}
+                  >
+                    {renderDropdown(
+                      "assignee",
+                      "Intended For",
+                      ASSIGNEE_OPTIONS,
+                      assigneeSelections[doc.document_id] || "",
+                      (value) =>
+                        setAssigneeSelections((previous) => ({
+                          ...previous,
+                          [doc.document_id]: value,
+                        }))
+                    )}
+                  </View>
+                )}
+              </React.Fragment>
+            );
+          })}
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
@@ -550,6 +746,67 @@ const styles = StyleSheet.create({
   docListContainer: {
     marginTop: 10,
   },
+
+  documentDropdownContainer: {
+    width: "95%",
+    alignSelf: "flex-start",
+    marginTop: -6,
+    marginBottom: 16,
+    marginLeft: 40,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 14,
+  },
+
+  dropdownGroup: {
+    gap: 6,
+    zIndex: 1,
+  },
+
+  dropdownLabel: {
+    fontSize: 13,
+    fontWeight: "500",
+  },
+
+  dropdownButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+
+  dropdownValue: {
+    flex: 1,
+    fontSize: 14,
+  },
+
+  dropdownMenu: {
+    borderWidth: 1,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
+
+  dropdownOption: {
+    minHeight: 42,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+
+  dropdownOptionText: {
+    flex: 1,
+    fontSize: 14,
+  },
+
 
   loadingText: {
     textAlign: "center",

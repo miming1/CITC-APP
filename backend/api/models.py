@@ -105,7 +105,7 @@ class Users(models.Model):
         blank=True,
         null=True,
     )
-    
+
     created_by = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,
@@ -160,6 +160,23 @@ class Requests(models.Model):
 
     created_at = models.DateTimeField(
         auto_now_add=True
+    )
+
+    reference_code = models.CharField(
+        max_length=30,
+        unique=True,
+        blank=True,
+        null=True
+    )
+
+    status = models.CharField(
+        max_length=50,
+        default="Pending"
+    )
+
+    remarks = models.TextField(
+        blank=True,
+        null=True
     )
 
     class Meta:
@@ -336,6 +353,8 @@ class RequestDocuments(models.Model):
     )
 
     document_name_snapshot = models.TextField(blank=True,null=True)
+
+    quantity = models.PositiveIntegerField(default=1)
 
     tracking_number = models.IntegerField(
         blank=True,

@@ -87,6 +87,8 @@ class CustomUserAdmin(UserAdmin):
                 "classes": ("wide",),
                 "fields": (
                     "username",
+                    "first_name",
+                    "last_name",
                     "password1",
                     "password2",
                     "profile_email",
