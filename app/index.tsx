@@ -34,12 +34,14 @@ const NAVY = "#141A73";
 const NAVY_DEEP = "#0D1354";
 const GOLD = "#EBA937";
 
+// Screen width (px) at which we switch from the phone layout to the
+// split desktop layout (photo on one side, form on the other).
 const WIDE_BREAKPOINT = 900;
 const APP_NAME = "CITC-APP";
 
-// Temporarily hides the "Track a document" feature (UI only for now).
-// Set to true to bring it back. No other changes needed.
-const ENABLE_TRACKING = false;
+// Shows/hides the "Track a document" feature (UI only for now).
+// true = visible, false = hidden. No other changes needed.
+const ENABLE_TRACKING = true;
 
 const PANEL_IMAGE: any = require("../assets/images/login-bg.jpg");
 const LOGO: any = require("../assets/images/citc-logo.png");
@@ -50,6 +52,7 @@ const LOGO: any = require("../assets/images/citc-logo.png");
 const LOGO_SCALE = 1;
 const LOGO_NUDGE = { x: 0, y: 0 };
 
+// Feature bullets shown on the photo panel (desktop layout only)
 const FEATURES = [
   { icon: "description", text: "Browse academic procedures step by step" },
   { icon: "track-changes", text: "Submit and track your document requests" },
@@ -149,6 +152,7 @@ const DARK: Theme = {
 
 // ─── Decorative helpers (UI only) ───────────────────────────────
 
+// A grid of small dots used as decoration
 function DotGrid({
   rows,
   cols,
@@ -176,7 +180,7 @@ function DotGrid({
   );
 }
 
-// Photo + navy tint so the picture stays visible
+// Background photo with a navy tint on top so the picture stays visible
 function BackgroundPhoto() {
   return (
     <>
@@ -192,6 +196,7 @@ function BackgroundPhoto() {
         style={[
           StyleSheet.absoluteFill,
           { backgroundColor: "rgba(13,19,84,0.50)" },
+          // Web only: add a gradient on top of the flat tint
           Platform.OS === "web"
             ? ({
                 backgroundImage:
@@ -204,7 +209,7 @@ function BackgroundPhoto() {
   );
 }
 
-// Circles, rings, dots and sparkles over the photo.
+// Circles, rings, dots and sparkles drawn over the photo.
 // overflow:hidden stops the oversized rings from widening the page.
 function PhotoDecor() {
   return (
@@ -237,7 +242,7 @@ function PhotoDecor() {
   );
 }
 
-// Soft shapes behind the form panel (theme aware)
+// Soft shapes behind the form panel (colors follow light/dark theme)
 function FormPanelDecor({ T }: { T: Theme }) {
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
@@ -251,8 +256,8 @@ function FormPanelDecor({ T }: { T: Theme }) {
   );
 }
 
-// Logo in a circle. The image is drawn "contain" inside a square box that is
-// centered in the circle, so it can never be cropped or pushed to one side.
+// Logo inside a circle. The image is drawn "contain" inside a square box that
+// is centered in the circle, so it can never be cropped or pushed to one side.
 function LogoMark({ size, border = 3 }: { size: number; border?: number }) {
   const inner = size - border * 2;
   return (
@@ -292,10 +297,10 @@ function LogoMark({ size, border = 3 }: { size: number; border?: number }) {
   );
 }
 
-// Safety net: only scales down if the window is too short for the form.
+// Safety net: shrinks the content only if the window is too short to fit it.
 function FitToHeight({ children, pad = 16 }: { children: ReactNode; pad?: number }) {
-  const [boxH, setBoxH] = useState(0);
-  const [contentH, setContentH] = useState(0);
+  const [boxH, setBoxH] = useState(0); // height of the available area
+  const [contentH, setContentH] = useState(0); // height the content wants
   const scale =
     boxH > 0 && contentH > 0 ? Math.min(1, (boxH - pad) / contentH) : 1;
 
@@ -320,11 +325,12 @@ function FitToHeight({ children, pad = 16 }: { children: ReactNode; pad?: number
   );
 }
 
+// Removes the default browser focus outline on inputs (web only)
 const noWebOutline =
   Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : {};
 
 export default function LoginScreen() {
-  // Follows the user's browser / OS setting
+  // Follows the user's browser / OS light-dark setting
   const scheme = useColorScheme();
   const T = scheme === "dark" ? DARK : LIGHT;
   const s = useMemo(() => createStyles(T), [T]);
@@ -333,8 +339,23 @@ export default function LoginScreen() {
   const { width, height } = useWindowDimensions();
 
   // ── State ────────────────────────────────────────────────────
+
+  // FIX for the "flash of the wrong login screen" on web.
+  // On web the page is first rendered on the server / at build time, where the
+  // window width is 0 and the color scheme is always light. That produces the
+  // phone layout for a moment, then it swaps to the real layout once the
+  // browser takes over. We wait until the browser has mounted before drawing
+  // anything. Native apps (iOS/Android) don't have this problem, so they
+  // start as "mounted" right away.
+  const [mounted, setMounted] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (Platform.OS === "web") setMounted(true);
+  }, []);
+
+  // Which tab is open: Login or Sign Up
   const [tab, setTab] = useState<"login" | "signup">("login");
 
+  // Which screen is open: account forms ("auth") or guest tracking ("track")
   const [mode, setMode] = useState<"auth" | "track">("auth");
   const [trackCode, setTrackCode] = useState("");
   const [trackMessage, setTrackMessage] = useState<{
@@ -351,17 +372,21 @@ export default function LoginScreen() {
     confirmPassword: "",
   });
 
+  // Error / success banner shown under the login and sign up forms
   const [message, setMessage] = useState<{
     type: "error" | "success";
     text: string;
   } | null>(null);
 
+  // Which input is focused (used to highlight it)
   const [focusedField, setFocusedField] = useState<string | null>(null);
 
+  // Show/hide password toggles
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  // Loading flags that disable the buttons while a request is running
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isSigningUp, setIsSigningUp] = useState(false);
 
@@ -370,11 +395,13 @@ export default function LoginScreen() {
 
   const [showForgot, setShowForgot] = useState(false);
 
+  // Refs used to jump to the next input when pressing "next" on the keyboard
   const loginPwRef = useRef<TextInput>(null);
   const signupEmailRef = useRef<TextInput>(null);
   const signupPwRef = useRef<TextInput>(null);
   const signupConfirmRef = useRef<TextInput>(null);
 
+  // Email OTP popup shown after sign up
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [otp, setOtp] = useState("");
   const [otpLoading, setOtpLoading] = useState(false);
@@ -383,12 +410,15 @@ export default function LoginScreen() {
   // ── Layout / density ─────────────────────────────────────────
   const isWide = width >= WIDE_BREAKPOINT;
   const half = width / 2;
+  // Animation value for the slide between login (0) and tracking (1)
   const slide = useRef(new Animated.Value(0)).current;
 
+  // Screen-size flags used to shrink spacing on small screens
   const tight = height < 700;
   const compact = height < 800;
   const slim = width < 360;
 
+  // Spacing / sizes that change depending on screen size
   const d = {
     gap: tight ? 7 : compact ? 9 : 11,
     pad: tight ? 7 : compact ? 8 : 9,
@@ -427,11 +457,13 @@ export default function LoginScreen() {
       }
     `;
     document.head.appendChild(st);
+    // Remove the style when the screen closes
     return () => {
       st.remove();
     };
   }, [T, isWide]);
 
+  // Pre-fill the ID number if the user chose "remember me" before
   useEffect(() => {
     const saved = getRememberedId();
     if (saved) {
@@ -439,19 +471,22 @@ export default function LoginScreen() {
     }
   }, []);
 
-  // ── Handlers (unchanged logic) ───────────────────────────────
+  // ── Handlers ─────────────────────────────────────────────────
 
+  // Switch between the Login and Sign Up tabs
   function switchTab(t: "login" | "signup") {
     setTab(t);
     setMessage(null);
     setTermsAccepted(false);
   }
 
+  // Validate the login form, call the API, then go to the right dashboard
   async function handleLogin() {
-    if (isLoggingIn) return;
+    if (isLoggingIn) return; // ignore double taps
     const { idNumber, password } = loginForm;
     const isNumeric = /^\d+$/.test(idNumber);
 
+    // Basic input checks before calling the server
     if (!idNumber.trim() || !password.trim()) {
       return setMessage({ type: "error", text: "Please fill in all fields." });
     }
@@ -467,7 +502,7 @@ export default function LoginScreen() {
 
     try {
       setIsLoggingIn(true);
-      setMessage({ type: "success", text: "Logging you in" });
+      setMessage({ type: "success", text: "Logging you in..." });
 
       const result = await loginUser(idNumber, password);
       const roleId = Number((result as any).role_id);
@@ -481,8 +516,10 @@ export default function LoginScreen() {
         setUser({ idNumber, roleId, officeId });
 
         setMessage({ type: "success", text: "Login successful!" });
+        // Short delay so the user can see the success message
         setTimeout(() => {
           setMessage(null);
+          // role 1 = regular user, any other role = admin / office staff
           if (roleId !== 1) {
             router.replace("/AdminDashboard");
           } else {
@@ -499,12 +536,14 @@ export default function LoginScreen() {
     }
   }
 
+  // Validate the sign up form, then ask the server to email an OTP
   async function handleSignup() {
-    if (isSigningUp) return;
+    if (isSigningUp) return; // ignore double taps
     const { idNumber, email, password, confirmPassword } = signupForm;
     const emailRegex = /\S+@\S+\.\S+/;
     const isNumeric = /^\d+$/.test(idNumber);
 
+    // Basic input checks before calling the server
     if (!idNumber || !email || !password || !confirmPassword) {
       return setMessage({ type: "error", text: "Please fill in all fields." });
     }
@@ -546,6 +585,7 @@ export default function LoginScreen() {
       if (!res.ok) {
         setMessage({ type: "error", text: data.error || "Failed to send OTP." });
       } else {
+        // OTP sent: open the popup so the user can enter it
         setOtp("");
         setOtpError("");
         setShowOtpModal(true);
@@ -557,6 +597,7 @@ export default function LoginScreen() {
     }
   }
 
+  // Check the OTP the user typed. If correct, the account is created.
   async function handleVerifyOtp() {
     if (otp.length < 6) {
       return setOtpError("Please enter the 6-digit OTP.");
@@ -580,6 +621,7 @@ export default function LoginScreen() {
       if (!res.ok) {
         setOtpError(data.error || "Invalid or expired OTP.");
       } else {
+        // Success: clear the form and send the user back to the Login tab
         setShowOtpModal(false);
         setSignupForm({ idNumber: "", email: "", password: "", confirmPassword: "" });
         setTermsAccepted(false);
@@ -597,8 +639,9 @@ export default function LoginScreen() {
     }
   }
 
+  // Switch between the account forms and guest tracking (with animation)
   function goMode(next: "auth" | "track") {
-    if (!ENABLE_TRACKING && next === "track") return; // tracking is hidden for now
+    if (!ENABLE_TRACKING && next === "track") return; // tracking hidden when switch is false
 
     if (next === mode) return;
     setMode(next);
@@ -612,6 +655,7 @@ export default function LoginScreen() {
     }).start();
   }
 
+  // Guest tracking lookup (not connected to the server yet)
   function handleTrack() {
     const code = trackCode.trim();
     if (!code) {
@@ -622,12 +666,15 @@ export default function LoginScreen() {
   }
 
   // ── Render helpers ───────────────────────────────────────────
+
+  // Style for an input row (adds the highlight when it is focused)
   const fieldStyle = (key: string) => [
     s.inputRow,
     { minHeight: d.fieldH },
     focusedField === key && s.inputRowFocused,
   ];
 
+  // Options accepted by renderField()
   type FieldOpts = {
     label: string;
     id: string;
@@ -636,14 +683,15 @@ export default function LoginScreen() {
     onChange: (v: string) => void;
     placeholder: string;
     keyboardType?: "default" | "numeric" | "email-address";
-    secure?: boolean;
-    shown?: boolean;
-    onToggle?: () => void;
+    secure?: boolean; // true = password field
+    shown?: boolean; // true = password is visible
+    onToggle?: () => void; // toggles password visibility
     inputRef?: any;
     returnKeyType?: "next" | "done";
     onSubmit?: () => void;
   };
 
+  // Draws one labeled input (label + icon + text box + optional eye button)
   function renderField(o: FieldOpts) {
     return (
       <View style={[s.field, { marginBottom: d.gap }]}>
@@ -673,6 +721,7 @@ export default function LoginScreen() {
             blurOnSubmit={o.returnKeyType === "next" ? false : undefined}
             onSubmitEditing={o.onSubmit}
           />
+          {/* Eye button to show/hide the password */}
           {o.secure && (
             <TouchableOpacity
               onPress={o.onToggle}
@@ -692,6 +741,7 @@ export default function LoginScreen() {
     );
   }
 
+  // Draws the red error / green success banner (nothing if there is no message)
   function renderMessage(m: { type: "error" | "success"; text: string } | null) {
     if (!m) return null;
     const isErr = m.type === "error";
@@ -712,9 +762,10 @@ export default function LoginScreen() {
     );
   }
 
-  // Link that flips between the account form and guest tracking
+  // Link that flips between the account form and guest tracking.
+  // onDark = true when it sits on the dark photo background (phone layout).
   function renderSwitchLink(target: "auth" | "track", onDark = false) {
-    if (!ENABLE_TRACKING) return null; // tracking is hidden for now
+    if (!ENABLE_TRACKING) return null; // tracking hidden when switch is false
 
     const toTrack = target === "track";
     const baseColor = onDark ? "#FFFFFF" : T.body;
@@ -741,11 +792,13 @@ export default function LoginScreen() {
     );
   }
 
+  // The Login / Sign Up card content
   function renderAuthBlock() {
     return (
       <>
         {/* ── Toggle pill (Login / Sign Up) ── */}
         <View style={[s.toggleWrap, { marginBottom: d.toggleMB }]}>
+          {/* Moving highlight behind the active tab */}
           <View style={[s.pill, tab === "signup" && s.pillRight]} />
 
           <TouchableOpacity
@@ -901,6 +954,7 @@ export default function LoginScreen() {
               </Text>
             </TouchableOpacity>
 
+            {/* Button stays disabled until the terms are accepted */}
             <TouchableOpacity
               style={[s.btn, btnDensity, (isSigningUp || !termsAccepted) && s.btnDisabled]}
               onPress={handleSignup}
@@ -921,6 +975,7 @@ export default function LoginScreen() {
     );
   }
 
+  // The guest "Track a Document" card content
   function renderTrackBlock() {
     return (
       <>
@@ -958,6 +1013,7 @@ export default function LoginScreen() {
     );
   }
 
+  // Popups shared by both layouts: Terms, Forgot Password, and the sign up OTP
   const modals = (
     <>
       <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
@@ -974,7 +1030,9 @@ export default function LoginScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={{ flex: 1 }}
         >
+          {/* Tapping the dark backdrop closes the popup */}
           <Pressable style={base.otpOverlay} onPress={() => setShowOtpModal(false)}>
+            {/* Empty onPress so taps inside the card don't close it */}
             <Pressable style={s.otpCard} onPress={() => {}}>
 
               <TouchableOpacity style={s.otpCloseBtn} onPress={() => setShowOtpModal(false)}>
@@ -1008,6 +1066,7 @@ export default function LoginScreen() {
 
               {otpError ? <Text style={s.otpErrorText}>{otpError}</Text> : null}
 
+              {/* Disabled until all 6 digits are typed */}
               <TouchableOpacity
                 style={[s.otpVerifyBtn, (otp.length < 6 || otpLoading) && s.btnDisabled]}
                 onPress={handleVerifyOtp}
@@ -1020,6 +1079,7 @@ export default function LoginScreen() {
                 )}
               </TouchableOpacity>
 
+              {/* Closes the popup so the user can fix the email */}
               <TouchableOpacity
                 style={s.otpResendWrap}
                 onPress={() => {
@@ -1038,11 +1098,20 @@ export default function LoginScreen() {
     </>
   );
 
+  // Web: wait for the browser before drawing anything.
+  // This is the other half of the "flash" fix above. It must stay AFTER all
+  // hooks (useState / useEffect / useMemo / useRef) so React's hook order
+  // never changes between renders. The plain navy box avoids a white flash.
+  if (!mounted) {
+    return <View style={{ flex: 1, backgroundColor: NAVY_DEEP }} />;
+  }
+
   // Web: guarantee the root fills the window so no blank band shows below
   const webFill = Platform.OS === "web" ? { minHeight: height } : null;
 
   // ── Wide layout (desktop / web) ──────────────────────────────
   if (isWide) {
+    // Cross-fade between the login form and the tracking form
     const authOpacity = slide.interpolate({
       inputRange: [0, 0.5, 1],
       outputRange: [1, 0, 0],
@@ -1051,11 +1120,13 @@ export default function LoginScreen() {
       inputRange: [0, 0.5, 1],
       outputRange: [0, 0, 1],
     });
+    // Slides the photo panel from the left half to the right half
     const overlayX = slide.interpolate({
       inputRange: [0, 1],
       outputRange: [0, half],
     });
 
+    // Logo + app name shown above the form card
     const formBrand = (
       <View style={[base.formBrand, { marginBottom: compact ? 12 : 16 }]}>
         <LogoMark size={d.logo} border={2} />
@@ -1063,6 +1134,7 @@ export default function LoginScreen() {
       </View>
     );
 
+    // Big logo on the photo panel (smaller on short windows)
     const heroLogo = height >= 760 ? 150 : height >= 640 ? 120 : 96;
 
     return (
@@ -1088,7 +1160,7 @@ export default function LoginScreen() {
             </FitToHeight>
           </Animated.View>
 
-          {/* Left half: guest tracking (hidden while ENABLE_TRACKING is false) */}
+          {/* Left half: guest tracking (hidden only when ENABLE_TRACKING is false) */}
           {ENABLE_TRACKING && (
             <Animated.View
               pointerEvents={mode === "track" ? "auto" : "none"}
@@ -1123,6 +1195,7 @@ export default function LoginScreen() {
                 submission to release, all in one place.
               </Text>
 
+              {/* Feature list only shows when the window is tall enough */}
               {height >= 700 && (
                 <View style={base.featureList}>
                   {FEATURES.map((f) => (
@@ -1335,7 +1408,7 @@ const base = StyleSheet.create({
     right: -50,
   },
 
-  // Switch link
+  // "Track a document" / "Back to Login" link
   switchLink: {
     flexDirection: "row",
     alignItems: "center",
@@ -1348,7 +1421,7 @@ const base = StyleSheet.create({
   },
   switchLinkText: { fontSize: 13, fontWeight: "500", textAlign: "center" },
 
-  // OTP backdrop
+  // Dark backdrop behind the OTP popup
   otpOverlay: {
     flex: 1,
     backgroundColor: "rgba(13,19,84,0.55)",
@@ -1367,6 +1440,7 @@ const base = StyleSheet.create({
   },
   formBrand: { alignItems: "center", justifyContent: "center", alignSelf: "center", width: "100%" },
 
+  // Sliding photo panel
   overlay: {
     position: "absolute",
     top: 0,
@@ -1423,7 +1497,7 @@ const base = StyleSheet.create({
   trackHead: { alignItems: "center" },
 });
 
-// ── Themed styles ─────────────────────────────────────────────
+// ── Themed styles (rebuilt whenever light/dark changes) ───────
 const createStyles = (T: Theme) =>
   StyleSheet.create({
     // overflow hidden: nothing (rings, shadows) can widen the page
@@ -1435,7 +1509,7 @@ const createStyles = (T: Theme) =>
       justifyContent: "center",
     },
 
-    // Brand mark (narrow)
+    // Brand mark (phone layout)
     brandWrap: { alignItems: "center", width: "100%" },
     brandTitle: {
       color: "#fff",
@@ -1450,6 +1524,7 @@ const createStyles = (T: Theme) =>
       maxWidth: 280,
     },
 
+    // White/dark card that holds the form (phone layout)
     card: {
       backgroundColor: T.cardBg,
       borderRadius: 24,
@@ -1463,6 +1538,7 @@ const createStyles = (T: Theme) =>
       shadowOpacity: T.isDark ? 0.4 : 0.14,
       shadowRadius: 22,
     },
+    // Same card for the wide layout
     formCard: {
       width: "100%",
       backgroundColor: T.cardBg,
@@ -1484,7 +1560,7 @@ const createStyles = (T: Theme) =>
       textAlign: "center",
     },
 
-    // Toggle
+    // Login / Sign Up toggle
     toggleWrap: {
       backgroundColor: T.toggleBg,
       borderRadius: 100,
@@ -1539,6 +1615,7 @@ const createStyles = (T: Theme) =>
       backgroundColor: T.fieldBg,
       paddingHorizontal: 12,
     },
+    // Extra highlight while the input is focused
     inputRowFocused: {
       borderColor: T.inputBorderFocus,
       backgroundColor: T.fieldBgFocus,
@@ -1562,6 +1639,7 @@ const createStyles = (T: Theme) =>
       textDecorationLine: "underline",
     },
 
+    // Main action button
     btn: {
       borderRadius: 12,
       alignItems: "center",
@@ -1616,7 +1694,7 @@ const createStyles = (T: Theme) =>
       textDecorationLine: "underline",
     },
 
-    // Messages
+    // Error / success banners
     msg: {
       flexDirection: "row",
       alignItems: "center",

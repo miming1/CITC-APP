@@ -99,9 +99,9 @@ const styles = StyleSheet.create({
     maxWidth: 960,
     borderWidth: 1,
     borderRadius: 10,
-    marginBottom: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    marginBottom: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     overflow: "hidden",
   },
 
@@ -137,25 +137,25 @@ const styles = StyleSheet.create({
 
   question: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
-    lineHeight: 20,
+    lineHeight: 21,
   },
 
   chevron: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
 
   answerContainer: {
-    marginTop: 10,
+    marginTop: 12,
     borderRadius: 8,
     borderLeftWidth: 3,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
 
   answerHeader: {
@@ -172,8 +172,8 @@ const styles = StyleSheet.create({
   },
 
   answer: {
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 14.5,
+    lineHeight: 22,
     opacity: 0.92,
   },
 });
