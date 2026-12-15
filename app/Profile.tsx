@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -8,14 +9,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TextInputProps,
   TouchableOpacity,
   View,
   useColorScheme,
-  useWindowDimensions
+  useWindowDimensions,
 } from "react-native";
 
 import Header from "@/components/Universal Components/Header";
-import Dropdown from "@/components/User Components/StudentDetailsDropdown";
 import { API_BASE_URL, ENDPOINTS } from "../constants/api";
 import { Colors } from "../constants/theme";
 import { getStoredToken } from "../lib/tokenStore";
@@ -29,11 +30,17 @@ interface Profile {
   year_level: string;
 }
 
+const EMPTY_PROFILE: Profile = {
+  id_number: "",
+  email: "",
+  first_name: "",
+  last_name: "",
+  program: "",
+  year_level: "",
+};
+
 const PROGRAMS = [
-  {
-    label: "Information Technology",
-    value: "Information Technology",
-  },
+  { label: "Information Technology", value: "Information Technology" },
   {
     label: "Master of Information Technology (MIT)",
     value: "Master of Information Technology (MIT)",
@@ -42,14 +49,8 @@ const PROGRAMS = [
     label: "Technology Communication Management",
     value: "Technology Communication Management",
   },
-  {
-    label: "Computer Science",
-    value: "Computer Science",
-  },
-  {
-    label: "Data Science",
-    value: "Data Science",
-  },
+  { label: "Computer Science", value: "Computer Science" },
+  { label: "Data Science", value: "Data Science" },
 ];
 
 const YEAR_LEVELS = [
@@ -59,24 +60,262 @@ const YEAR_LEVELS = [
   { label: "4th Year", value: "4" },
 ];
 
+const MAX_SHOWN = 3; // submissions listed in the popup, so it fits without scrolling
+const BRAND = "#EBA937";
+const ON_BRAND = "#1F1600"; // dark text on orange is far more readable than white
+const DANGER = "#DC2626";
+
+const getPalette = (isDark: boolean) => ({
+  surface: isDark ? "#19212F" : "#FFFFFF",
+  field: isDark ? "#111827" : "#F9FAFB",
+  border: isDark ? "#2E394B" : "#E5E7EB",
+  text: isDark ? "#F9FAFB" : "#111827",
+  muted: isDark ? "#9CA3AF" : "#6B7280",
+  // orange is too faint as text on white, so light mode uses a deeper shade
+  brandText: isDark ? BRAND : "#92600A",
+  successBg: isDark ? "#0F2E22" : "#ECFDF5",
+  successText: isDark ? "#6EE7B7" : "#047857",
+  errorBg: isDark ? "#3A1618" : "#FEF2F2",
+  errorText: isDark ? "#FCA5A5" : "#B91C1C",
+  warningBg: isDark ? "#3B2F12" : "#FEF3C7",
+  warningText: isDark ? "#FDE68A" : "#92400E",
+});
+
+type Palette = ReturnType<typeof getPalette>;
+type IconName = React.ComponentProps<typeof Ionicons>["name"];
+
+// Removes the default browser outline; the orange border shows focus instead.
+const webNoOutline =
+  Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null;
+
+// =========================
+// REUSABLE PIECES
+// (kept outside the screen so inputs don't lose focus while typing)
+// =========================
+function Field({
+  label,
+  icon,
+  palette,
+  required,
+  error,
+  hint,
+  secure,
+  ...inputProps
+}: TextInputProps & {
+  label: string;
+  icon: IconName;
+  palette: Palette;
+  required?: boolean;
+  error?: string;
+  hint?: string;
+  secure?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [hidden, setHidden] = useState(true);
+
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.label, { color: palette.text }]}>
+        {label}
+        {required && <Text style={{ color: DANGER }}> *</Text>}
+      </Text>
+
+      <View
+        style={[
+          styles.inputRow,
+          {
+            backgroundColor: palette.field,
+            borderColor: error ? DANGER : focused ? BRAND : palette.border,
+          },
+        ]}
+      >
+        <Ionicons
+          name={icon}
+          size={18}
+          color={focused ? BRAND : palette.muted}
+        />
+        <TextInput
+          {...inputProps}
+          accessibilityLabel={label}
+          secureTextEntry={secure && hidden}
+          placeholderTextColor={palette.muted}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[styles.input, { color: palette.text }, webNoOutline]}
+        />
+        {secure && (
+          <TouchableOpacity
+            onPress={() => setHidden((value) => !value)}
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? "Show password" : "Hide password"}
+            hitSlop={10}
+          >
+            <Ionicons
+              name={hidden ? "eye-outline" : "eye-off-outline"}
+              size={20}
+              color={palette.muted}
+            />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {error ? (
+        <Text style={[styles.hint, { color: palette.errorText }]}>{error}</Text>
+      ) : hint ? (
+        <Text style={[styles.hint, { color: palette.muted }]}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function SelectField({
+  label,
+  data,
+  value,
+  placeholder,
+  palette,
+  onSelect,
+}: {
+  label: string;
+  data: { label: string; value: string }[];
+  value: string;
+  placeholder: string;
+  palette: Palette;
+  onSelect: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = data.find((item) => item.value === value);
+
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.label, { color: palette.text }]}>{label}</Text>
+      <TouchableOpacity
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${selected?.label ?? placeholder}`}
+        style={[
+          styles.inputRow,
+          {
+            backgroundColor: palette.field,
+            borderColor: open ? BRAND : palette.border,
+          },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.selectText,
+            { color: selected ? palette.text : palette.muted },
+          ]}
+        >
+          {selected?.label ?? placeholder}
+        </Text>
+        <Ionicons name="chevron-down" size={16} color={palette.muted} />
+      </TouchableOpacity>
+
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setOpen(false)}
+          style={styles.overlay}
+        >
+          <View
+            style={[
+              styles.menu,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Text style={[styles.menuTitle, { color: palette.muted }]}>
+              Select {label}
+            </Text>
+            <ScrollView>
+              {data.map((item) => {
+                const active = item.value === value;
+                return (
+                  <TouchableOpacity
+                    key={item.value}
+                    onPress={() => {
+                      onSelect(item.value);
+                      setOpen(false);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[styles.option, active && styles.optionActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectText,
+                        { color: palette.text },
+                        active && { fontWeight: "700" },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                    {active && (
+                      <Ionicons
+                        name="checkmark"
+                        size={18}
+                        color={palette.brandText}
+                      />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </View>
+  );
+}
+
+function Banner({ message, palette }: { message: string; palette: Palette }) {
+  // Both success messages on this screen contain "successfully".
+  const success = message.includes("successfully");
+  const color = success ? palette.successText : palette.errorText;
+
+  return (
+    <View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      style={[
+        styles.banner,
+        { backgroundColor: success ? palette.successBg : palette.errorBg },
+      ]}
+    >
+      <Ionicons
+        name={success ? "checkmark-circle" : "alert-circle"}
+        size={20}
+        color={color}
+      />
+      <Text style={[styles.bannerText, { color }]}>{message}</Text>
+    </View>
+  );
+}
+
 export default function EditProfile() {
   const colorScheme = useColorScheme() ?? "light";
   const colors = Colors[colorScheme];
+  const palette = getPalette(colorScheme === "dark");
   const { width } = useWindowDimensions();
-  const isLargeScreen = width >= 768;
+  const isLargeScreen = width >= 600; // two fields per row
+  const isWide = width >= 900; // profile card beside the form
 
-  const [form, setForm] = useState<Profile>({
-  id_number: "",
-  email: "",
-  first_name: "",
-  last_name: "",
-  program: "",
-  year_level: "",
-});
-
+  const [form, setForm] = useState<Profile>(EMPTY_PROFILE);
+  // Last saved copy, used to detect unsaved changes
+  const [savedForm, setSavedForm] = useState<Profile>(EMPTY_PROFILE);
   const [roleId, setRoleId] = useState<number | null>(null);
 
   const [password, setPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [token, setToken] = useState<string | null>(null);
 
@@ -84,16 +323,17 @@ export default function EditProfile() {
   const [saving, setSaving] = useState(false);
 
   const [deactivationModalVisible, setDeactivationModalVisible] =
-  useState(false);
-
-  const [deactivationReason, setDeactivationReason] =
-    useState("");
-
-  const [activeSubmissions, setActiveSubmissions] =
-    useState<any[]>([]);
-
-  const [loadingSubmissions, setLoadingSubmissions] =
     useState(false);
+  const [deactivationReason, setDeactivationReason] = useState("");
+  const [activeSubmissions, setActiveSubmissions] = useState<any[]>([]);
+  const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+
+  const isStudent = roleId === 1;
+  const isDirty =
+    password !== "" ||
+    (Object.keys(form) as (keyof Profile)[]).some(
+      (key) => form[key] !== savedForm[key]
+    );
 
   // =========================
   // LOAD TOKEN
@@ -121,9 +361,7 @@ export default function EditProfile() {
 
       try {
         const res = await fetch(ENDPOINTS.me, {
-          headers: {
-            Authorization: `Token ${token}`,
-          },
+          headers: { Authorization: `Token ${token}` },
         });
 
         const data = await res.json();
@@ -140,16 +378,17 @@ export default function EditProfile() {
 
         setRoleId(data.role_id);
 
-        setForm({
+        const loaded: Profile = {
           id_number: data.id_number ?? "",
           email: data.email ?? "",
           first_name: data.first_name ?? "",
           last_name: data.last_name ?? "",
           program: data.program ?? "",
-          year_level: data.year_level
-            ? String(data.year_level)
-            : "",
-        });
+          year_level: data.year_level ? String(data.year_level) : "",
+        };
+
+        setForm(loaded);
+        setSavedForm(loaded);
       } catch (err) {
         console.error(err);
         setMessage("Server error while loading profile");
@@ -162,16 +401,22 @@ export default function EditProfile() {
   }, [token]);
 
   // =========================
-  // UPDATE FIELD
+  // UPDATE / RESET FIELDS
   // =========================
-  const handleChange = (
-    field: keyof Profile,
-    value: string
-  ) => {
-    setForm((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+  const handleChange = (field: keyof Profile, value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setMessage("");
+  };
+
+  const cancelPasswordChange = () => {
+    setPassword("");
+    setChangingPassword(false);
+  };
+
+  const discardChanges = () => {
+    setForm(savedForm);
+    cancelPasswordChange();
+    setMessage("");
   };
 
   // =========================
@@ -186,13 +431,8 @@ export default function EditProfile() {
     setMessage("");
 
     if (isStudent) {
-      if (
-        !form.first_name.trim() ||
-        !form.last_name.trim()
-      ) {
-        setMessage(
-          "First Name and Last Name are required."
-        );
+      if (!form.first_name.trim() || !form.last_name.trim()) {
+        setMessage("First Name and Last Name are required.");
         return;
       }
     }
@@ -200,27 +440,22 @@ export default function EditProfile() {
     setSaving(true);
 
     try {
-      const res = await fetch(
-        ENDPOINTS.updateProfile,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Token ${token}`,
-          },
-          body: JSON.stringify({
-            id_number: form.id_number,
-            email: form.email,
-            password: password || undefined,
-            first_name: form.first_name.trim(),
-            last_name: form.last_name.trim(),
-            program: form.program,
-            year_level: form.year_level
-              ? Number(form.year_level)
-              : undefined,
-          }),
-        }
-      );
+      const res = await fetch(ENDPOINTS.updateProfile, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Token ${token}`,
+        },
+        body: JSON.stringify({
+          id_number: form.id_number,
+          email: form.email,
+          password: password || undefined,
+          first_name: form.first_name.trim(),
+          last_name: form.last_name.trim(),
+          program: form.program,
+          year_level: form.year_level ? Number(form.year_level) : undefined,
+        }),
+      });
 
       const data = await res.json();
 
@@ -234,8 +469,9 @@ export default function EditProfile() {
         return;
       }
 
+      setSavedForm(form);
+      cancelPasswordChange();
       setMessage("Profile updated successfully.");
-      setPassword("");
     } catch (err) {
       console.error(err);
       setMessage("Server error.");
@@ -248,7 +484,7 @@ export default function EditProfile() {
   // REQUEST ACCOUNT DEACTIVATION
   // =========================
   const handleDeactivate = async () => {
-
+    setMessage("");
     setDeactivationReason("");
     setActiveSubmissions([]);
     setDeactivationModalVisible(true);
@@ -262,47 +498,27 @@ export default function EditProfile() {
     setLoadingSubmissions(true);
 
     try {
-
-      const res = await fetch(
-        `${API_BASE_URL}/requests/active/`,
-        {
-          headers: {
-            Authorization: `Token ${token}`,
-          },
-        }
-      );
+      const res = await fetch(`${API_BASE_URL}/requests/active/`, {
+        headers: { Authorization: `Token ${token}` },
+      });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(
-          data.error || "Failed to load active submissions."
-        );
+        throw new Error(data.error || "Failed to load active submissions.");
       }
 
-      setActiveSubmissions(
-        Array.isArray(data) ? data : data.results ?? []
-      );
-
+      setActiveSubmissions(Array.isArray(data) ? data : data.results ?? []);
     } catch (err) {
-
       console.error("Active submissions error:", err);
-
-      setMessage(
-        "Unable to load your active submissions. Please try again."
-      );
-
+      setMessage("Unable to load your active submissions. Please try again.");
       setDeactivationModalVisible(false);
-
     } finally {
-
       setLoadingSubmissions(false);
-
     }
   };
-  
-  const submitDeactivationRequest = async () => {
 
+  const submitDeactivationRequest = async () => {
     if (!token) {
       setMessage("Not authenticated. Please log in again.");
       return;
@@ -317,57 +533,43 @@ export default function EditProfile() {
     setMessage("");
 
     try {
-
-      const res = await fetch(
-        ENDPOINTS.requestDeactivation,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Token ${token}`,
-          },
-          body: JSON.stringify({
-            reason: deactivationReason.trim(),
-          }),
-        }
-      );
+      const res = await fetch(ENDPOINTS.requestDeactivation, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Token ${token}`,
+        },
+        body: JSON.stringify({ reason: deactivationReason.trim() }),
+      });
 
       const data = await res.json();
 
       if (res.status === 401) {
-        setMessage(
-          "Your session has expired. Please log in again."
-        );
+        setMessage("Your session has expired. Please log in again.");
         return;
       }
 
       if (!res.ok) {
-        setMessage(
-          data.error || "Failed to submit deactivation request."
-        );
+        setMessage(data.error || "Failed to submit deactivation request.");
         return;
       }
 
       setDeactivationModalVisible(false);
       setDeactivationReason("");
-
       setMessage(
         "Your account deactivation request has been submitted successfully. It is now waiting for administrator review."
       );
-
     } catch (err) {
-
       console.error(err);
-
-      setMessage(
-        "Server error while submitting your request."
-      );
-
+      setMessage("Server error while submitting your request.");
     } finally {
-
       setSaving(false);
-
     }
+  };
+
+  const closeModal = () => {
+    setDeactivationModalVisible(false);
+    setMessage("");
   };
 
   // =========================
@@ -375,301 +577,294 @@ export default function EditProfile() {
   // =========================
   if (loading) {
     return (
-      <View
-        style={[
-          styles.center,
-          {
-            backgroundColor: colors.background,
-          },
-        ]}
-      >
-        <ActivityIndicator
-          size="large"
-          color={colors.tint}
-        />
-
-        <Text
-          style={{
-            color: colors.text,
-            marginTop: 12,
-          }}
-        >
-          Loading profile...
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={BRAND} />
+        <Text style={{ color: palette.muted, marginTop: 12 }}>
+          Loading Profile
         </Text>
       </View>
     );
   }
 
-  const isStudent = roleId === 1;
+  // Summary shown at the top (uses saved values, not what is being typed)
+  const fullName = `${savedForm.first_name} ${savedForm.last_name}`.trim();
+  const roleLabel = isStudent
+    ? "Student"
+    : roleId === null
+      ? "Account"
+      : "Administrator";
+  const displayName = fullName || roleLabel;
+  const initials = fullName
+    ? `${savedForm.first_name[0] ?? ""}${savedForm.last_name[0] ?? ""}`
+    : roleLabel[0];
+
+  const firstNameError =
+    isStudent && isDirty && !form.first_name.trim()
+      ? "First name is required."
+      : undefined;
+  const lastNameError =
+    isStudent && isDirty && !form.last_name.trim()
+      ? "Last name is required."
+      : undefined;
+
+  const canSave = isDirty && !saving && !firstNameError && !lastNameError;
+  const canDeactivate =
+    !saving && !loadingSubmissions && deactivationReason.trim().length > 0;
+  const row = isLargeScreen ? styles.row : undefined;
+  const column = isLargeScreen ? styles.flex : undefined;
+
+  const cardColors = {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+  };
+
+  const dangerZone = isStudent ? (
+    <View style={[styles.card, cardColors, styles.dangerCard, styles.danger]}>
+      <Text style={[styles.label, { color: palette.errorText }]}>
+        Danger Zone
+      </Text>
+      <Text style={[styles.hint, { color: palette.muted }]}>
+        Deactivation needs administrator approval.
+      </Text>
+      <TouchableOpacity
+        onPress={handleDeactivate}
+        disabled={saving}
+        accessibilityRole="button"
+        style={[
+          styles.outlineButton,
+          styles.dangerOutline,
+          saving && styles.disabled,
+        ]}
+      >
+        <Text style={[styles.buttonText, { color: palette.errorText }]}>
+          Deactivate Account
+        </Text>
+      </TouchableOpacity>
+    </View>
+  ) : null;
 
   return (
     <KeyboardAvoidingView
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.background,
-        },
-      ]}
-      behavior={
-        Platform.OS === "ios"
-          ? "padding"
-          : undefined
-      }
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <Header title="Profile" />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
       >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.background,
-
-              // Responsive width
-              width: "100%",
-              maxWidth: isLargeScreen ? 500 : undefined,
-              alignSelf: "center",
-
-              // iOS
-              shadowColor: colors.text,
-
-              // Web
-              ...(Platform.OS === "web"
-                ? {
-                    boxShadow:
-                      colorScheme === "dark"
-                        ? "0px 4px 16px rgba(255,255,255,0.08)"
-                        : "0px 4px 16px rgba(0,0,0,0.12)",
-                  }
-                : {}),
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.title,
-              { color: colors.text },
-            ]}
-          >
-            Edit Profile
-          </Text>
-
-          <Text
-            style={[
-              styles.subtitle,
-              { color: colors.icon },
-            ]}
-          >
-            Update your account information
-          </Text>
-
-          {message ? (
-            <View style={styles.messageBox}>
-              <Text style={styles.messageText}>
-                {message}
+        <View style={[styles.page, isWide && styles.pageWide]}>
+          {/* LEFT: WHO YOU ARE */}
+          <View style={[styles.side, isWide && styles.sideWide]}>
+            <View style={[styles.card, styles.identity, cardColors]}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initials.toUpperCase()}</Text>
+              </View>
+              <Text style={[styles.name, { color: palette.text }]}>
+                {displayName}
               </Text>
+              {savedForm.email ? (
+                <Text style={[styles.hint, { color: palette.muted }]}>
+                  {savedForm.email}
+                </Text>
+              ) : null}
+              {fullName ? (
+                <View style={styles.badge}>
+                  <Text style={[styles.badgeText, { color: palette.brandText }]}>
+                    {roleLabel}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-          ) : null}
 
-          <Text
-            style={[
-              styles.label,
-              { color: colors.text },
-            ]}
+            {/* STUDENTS ONLY (on narrow screens this is shown below the form) */}
+            {isWide && dangerZone}
+          </View>
+
+          {/* RIGHT: EDITABLE DETAILS */}
+          <View
+            style={[styles.card, cardColors, isWide && styles.flex]}
           >
-            ID Number
-          </Text>
-
-          <TextInput
-            value={form.id_number}
-            onChangeText={(text) =>
-              handleChange(
-                "id_number",
-                text
-              )
-            }
-            style={[
-              styles.input,
-              {
-                color: colors.text,
-                borderColor:
-                  colors.icon,
-              },
-            ]}
-          />
-
-          <Text
-            style={[
-              styles.label,
-              { color: colors.text },
-            ]}
-          >
-            Email
-          </Text>
-
-          <TextInput
-            value={form.email}
-            keyboardType="email-address"
-            onChangeText={(text) =>
-              handleChange("email", text)
-            }
-            style={[
-              styles.input,
-              {
-                color: colors.text,
-                borderColor:
-                  colors.icon,
-              },
-            ]}
-          />
-
-          {isStudent && (
-            <>
-              <Text
-                style={[
-                  styles.label,
-                  { color: colors.text },
-                ]}
-              >
-                First Name *
-              </Text>
-
-              <TextInput
-                value={form.first_name}
-                onChangeText={(text) =>
-                  handleChange("first_name", text)
-                }
-                placeholder="Enter your first name"
-                placeholderTextColor={colors.icon}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.icon,
-                  },
-                ]}
-              />
-
-              <Text
-                style={[
-                  styles.label,
-                  { color: colors.text },
-                ]}
-              >
-                Last Name *
-              </Text>
-
-              <TextInput
-                value={form.last_name}
-                onChangeText={(text) =>
-                  handleChange("last_name", text)
-                }
-                placeholder="Enter your last name"
-                placeholderTextColor={colors.icon}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.icon,
-                  },
-                ]}
-              />
-
-              <Dropdown
-                label="Program"
-                data={PROGRAMS}
-                value={form.program}
-                buttonText="Select Program"
-                onSelect={(value) =>
-                  handleChange(
-                    "program",
-                    value
-                  )
-                }
-              />
-
-              <Dropdown
-                label="Year Level"
-                data={YEAR_LEVELS}
-                value={form.year_level}
-                buttonText="Select Year Level"
-                onSelect={(value) =>
-                  handleChange(
-                    "year_level",
-                    value
-                  )
-                }
-              />
-            </>
-          )}
-
-          <Text
-            style={[
-              styles.label,
-              { color: colors.text },
-            ]}
-          >
-            New Password{" "}
-            <Text style={styles.optional}>
-              (optional)
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>
+              Edit Profile
             </Text>
-          </Text>
-
-          <TextInput
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Leave empty to keep current password"
-            placeholderTextColor={
-              colors.icon
-            }
-            style={[
-              styles.input,
-              {
-                color: colors.text,
-                borderColor:
-                  colors.icon,
-              },
-            ]}
-          />
-
-          <TouchableOpacity
-            style={[
-              styles.button,
-              saving && {
-                opacity: 0.7,
-              },
-            ]}
-            disabled={saving}
-            onPress={handleSubmit}
-          >
             <Text
-              style={styles.buttonText}
+              style={[styles.hint, styles.subtitle, { color: palette.muted }]}
             >
-              {saving
-                ? "Saving..."
-                : "Save Changes"}
+              Update your account information
             </Text>
-          </TouchableOpacity>
 
-          {/* DEACTIVATE ACCOUNT - STUDENTS ONLY */}
-          {isStudent && (
-            <TouchableOpacity
+            <View style={row}>
+              <View style={column}>
+                <Field
+                  label="ID Number"
+                  icon="card-outline"
+                  palette={palette}
+                  value={form.id_number}
+                  onChangeText={(text) => handleChange("id_number", text)}
+                  autoComplete="off"
+                />
+              </View>
+              <View style={column}>
+                <Field
+                  label="Email"
+                  icon="mail-outline"
+                  palette={palette}
+                  value={form.email}
+                  onChangeText={(text) => handleChange("email", text)}
+                  placeholder="Enter your email"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                />
+              </View>
+            </View>
+
+            {isStudent && (
+              <>
+                <View style={row}>
+                  <View style={column}>
+                    <Field
+                      label="First Name"
+                      icon="person-outline"
+                      palette={palette}
+                      required
+                      error={firstNameError}
+                      value={form.first_name}
+                      onChangeText={(text) => handleChange("first_name", text)}
+                      placeholder="Enter your first name"
+                    />
+                  </View>
+                  <View style={column}>
+                    <Field
+                      label="Last Name"
+                      icon="person-outline"
+                      palette={palette}
+                      required
+                      error={lastNameError}
+                      value={form.last_name}
+                      onChangeText={(text) => handleChange("last_name", text)}
+                      placeholder="Enter your last name"
+                    />
+                  </View>
+                </View>
+
+                <View style={row}>
+                  <View style={column}>
+                    <SelectField
+                      label="Program"
+                      palette={palette}
+                      data={PROGRAMS}
+                      value={form.program}
+                      placeholder="Select Program"
+                      onSelect={(value) => handleChange("program", value)}
+                    />
+                  </View>
+                  <View style={column}>
+                    <SelectField
+                      label="Year Level"
+                      palette={palette}
+                      data={YEAR_LEVELS}
+                      value={form.year_level}
+                      placeholder="Select Year Level"
+                      onSelect={(value) => handleChange("year_level", value)}
+                    />
+                  </View>
+                </View>
+              </>
+            )}
+
+            {changingPassword && (
+              <View style={row}>
+                <View style={column}>
+                  <Field
+                    label="New Password"
+                    icon="key-outline"
+                    palette={palette}
+                    secure
+                    value={password}
+                    onChangeText={(text) => {
+                      setPassword(text);
+                      setMessage("");
+                    }}
+                    placeholder="Enter a new password"
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    hint="Leave empty to keep your current password."
+                  />
+                </View>
+                {/* empty half so the field lines up with the grid */}
+                <View style={column} />
+              </View>
+            )}
+
+            {message && !deactivationModalVisible ? (
+              <Banner message={message} palette={palette} />
+            ) : null}
+
+            {/* ACTIONS */}
+            <View
               style={[
-                styles.deactivateButton,
-                saving && { opacity: 0.7 },
+                styles.footer,
+                isLargeScreen && styles.footerWide,
+                { borderTopColor: palette.border },
               ]}
-              disabled={saving}
-              onPress={handleDeactivate}
             >
-              <Text style={styles.deactivateButtonText}>
-                Request Account Deactivation
-              </Text>
-            </TouchableOpacity>
-          )}
-          
+              <TouchableOpacity
+                onPress={
+                  changingPassword
+                    ? cancelPasswordChange
+                    : () => setChangingPassword(true)
+                }
+                accessibilityRole="button"
+                style={[styles.outlineButton, { borderColor: palette.border }]}
+              >
+                <Ionicons name="key-outline" size={16} color={palette.text} />
+                <Text style={[styles.buttonText, { color: palette.text }]}>
+                  {changingPassword ? "Keep Current Password" : "Change Password"}
+                </Text>
+              </TouchableOpacity>
+
+              <View
+                style={[styles.actions, isLargeScreen && styles.actionsWide]}
+              >
+                {isDirty && (
+                  <TouchableOpacity
+                    onPress={discardChanges}
+                    disabled={saving}
+                    accessibilityRole="button"
+                    style={[
+                      styles.outlineButton,
+                      { borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={[styles.buttonText, { color: palette.text }]}>
+                      Discard
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={handleSubmit}
+                  disabled={!canSave}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canSave }}
+                  style={[styles.primaryButton, !canSave && styles.disabled]}
+                >
+                  {saving ? (
+                    <ActivityIndicator color={ON_BRAND} />
+                  ) : (
+                    <Ionicons name="save-outline" size={16} color={ON_BRAND} />
+                  )}
+                  <Text style={[styles.buttonText, { color: ON_BRAND }]}>
+                    {saving ? "Saving..." : "Save Changes"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+
+          {!isWide && dangerZone}
         </View>
       </ScrollView>
 
@@ -678,330 +873,304 @@ export default function EditProfile() {
         visible={deactivationModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setDeactivationModalVisible(false)}
+        onRequestClose={closeModal}
       >
-        <View style={{
-          flex: 1,
-          backgroundColor: "rgba(0,0,0,0.5)",
-          justifyContent: "center",
-          alignItems: "center",
-          padding: 20,
-        }}>
-
-          <View style={{
-            width: "100%",
-            maxWidth: 480,
-            maxHeight: "85%",
-            backgroundColor: colors.background,
-            borderRadius: 18,
-            padding: 22,
-          }}>
-
-            <ScrollView showsVerticalScrollIndicator>
-
-              <Text style={{
-                fontSize: 20,
-                fontWeight: "700",
-                color: colors.text,
-                marginBottom: 8,
-              }}>
+        <View style={styles.overlay}>
+          <View
+            style={[
+              styles.modal,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+              <Text style={[styles.name, { color: palette.text }]}>
                 Request Account Deactivation
               </Text>
-
-              <Text style={{
-                color: colors.icon,
-                fontSize: 14,
-                lineHeight: 21,
-                marginBottom: 16,
-              }}>
-                Are you sure you want to request the deactivation of your account?
-                Your request will be reviewed by the Operational Admin.
+            <ScrollView
+              style={styles.modalBody}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text
+                style={[styles.modalText, { color: palette.muted }]}
+              >
+                Are you sure you want to request the deactivation of your
+                account? Your request will be reviewed by the Operational Admin.
               </Text>
 
-              <View style={{
-                backgroundColor: colorScheme === "dark" ? "#3B2F12" : "#FEF3C7",
-                borderRadius: 10,
-                padding: 12,
-                marginBottom: 18,
-              }}>
-
-                <Text style={{
-                  color: colorScheme === "dark" ? "#FDE68A" : "#92400E",
-                  fontSize: 13,
-                  lineHeight: 20,
-                }}>
-                  If approved, you will lose access to your account.
-                  Your unfinished submissions will be archived from active
-                  processing. However, your submission records and history
-                  will be retained.
+              <View
+                style={[styles.banner, { backgroundColor: palette.warningBg }]}
+              >
+                <Ionicons
+                  name="warning-outline"
+                  size={20}
+                  color={palette.warningText}
+                />
+                <Text
+                  style={[styles.bannerText, { color: palette.warningText }]}
+                >
+                  If approved, you will lose access to your account. Your
+                  unfinished submissions will be archived from active
+                  processing. However, your submission records and history will
+                  be retained.
                 </Text>
-
               </View>
 
-              <Text style={{
-                color: colors.text,
-                fontSize: 15,
-                fontWeight: "700",
-                marginBottom: 10,
-              }}>
+              <Text style={[styles.label, { color: palette.text }]}>
                 Your Active Submissions
+                {activeSubmissions.length > 0
+                  ? ` (${activeSubmissions.length})`
+                  : ""}
               </Text>
 
               {loadingSubmissions ? (
-
                 <ActivityIndicator
                   size="large"
-                  color={colors.tint}
+                  color={BRAND}
                   style={{ marginVertical: 20 }}
                 />
-
               ) : activeSubmissions.length === 0 ? (
-
-                <Text style={{
-                  color: colors.icon,
-                  fontSize: 13,
-                  marginBottom: 16,
-                }}>
+                <Text style={[styles.modalText, { color: palette.muted }]}>
                   You currently have no active submissions.
                 </Text>
-
               ) : (
-
-                activeSubmissions.map((item, index) => (
-
-                  <View
-                    key={item.request_id ?? index}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      marginBottom: 10,
-                    }}
-                  >
-
-                    <Text style={{
-                      color: colors.text,
-                      fontWeight: "700",
-                      fontSize: 14,
-                    }}>
-                      {item.document_name || item.procedure_name || "Submission"}
+                <>
+                  {activeSubmissions.slice(0, MAX_SHOWN).map((item, index) => (
+                    <View
+                      key={item.request_id ?? index}
+                      style={[
+                        styles.submission,
+                        { borderColor: palette.border },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.submissionName, { color: palette.text }]}
+                      >
+                        {item.document_name ||
+                          item.procedure_name ||
+                          "Submission"}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.hint, { color: palette.muted }]}
+                      >
+                        Ref: {item.reference_code || "Not available"} ·{" "}
+                        {item.status || "Pending"}
+                      </Text>
+                    </View>
+                  ))}
+                  {activeSubmissions.length > MAX_SHOWN && (
+                    <Text style={[styles.hint, { color: palette.muted }]}>
+                      + {activeSubmissions.length - MAX_SHOWN} more. See My
+                      Requests for the full list.
                     </Text>
-
-                    <Text style={{
-                      color: colors.icon,
-                      fontSize: 12,
-                      marginTop: 4,
-                    }}>
-                      Procedure: {item.procedure_name || "Not available"}
-                    </Text>
-
-                    <Text style={{
-                      color: colors.icon,
-                      fontSize: 12,
-                      marginTop: 4,
-                    }}>
-                      Reference: {item.reference_code || "Not available"}
-                    </Text>
-
-                    <Text style={{
-                      color: colors.icon,
-                      fontSize: 12,
-                      marginTop: 4,
-                    }}>
-                      Status: {item.status || "Pending"}
-                    </Text>
-
-                  </View>
-
-                ))
-
+                  )}
+                </>
               )}
+            </ScrollView>
 
-              <Text style={{
-                color: colors.text,
-                fontSize: 14,
-                fontWeight: "700",
-                marginTop: 10,
-                marginBottom: 6,
-              }}>
+              <Text style={[styles.label, { color: palette.text }]}>
                 Reason for Deactivation
+                <Text style={{ color: DANGER }}> *</Text>
               </Text>
-
               <TextInput
                 value={deactivationReason}
                 onChangeText={setDeactivationReason}
-                placeholder="Enter your reason..."
-                placeholderTextColor={colors.icon}
+                placeholder="Enter your reason"
+                placeholderTextColor={palette.muted}
+                accessibilityLabel="Reason for deactivation"
                 multiline
                 textAlignVertical="top"
-                style={{
-                  minHeight: 100,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: 10,
-                  padding: 12,
-                  color: colors.text,
-                  marginBottom: 18,
-                }}
+                style={[
+                  styles.textArea,
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.field,
+                  },
+                ]}
               />
 
-              <TouchableOpacity
-                disabled={saving || loadingSubmissions}
-                onPress={submitDeactivationRequest}
-                style={{
-                  backgroundColor: "#DC2626",
-                  borderRadius: 10,
-                  paddingVertical: 13,
-                  alignItems: "center",
-                  opacity: saving || loadingSubmissions ? 0.6 : 1,
-                }}
-              >
+              {message ? (
+                <Banner message={message} palette={palette} />
+              ) : null}
 
-                {saving ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={{
-                    color: "#FFFFFF",
-                    fontWeight: "700",
-                  }}>
-                    Submit Deactivation Request
+              <View
+                style={[styles.actions, isLargeScreen && styles.actionsWide]}
+              >
+                <TouchableOpacity
+                  onPress={closeModal}
+                  disabled={saving}
+                  accessibilityRole="button"
+                  style={[styles.outlineButton, { borderColor: palette.border }]}
+                >
+                  <Text style={[styles.buttonText, { color: palette.text }]}>
+                    Cancel
                   </Text>
-                )}
-
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                disabled={saving}
-                onPress={() => setDeactivationModalVisible(false)}
-                style={{
-                  alignItems: "center",
-                  paddingVertical: 14,
-                }}
-              >
-                <Text style={{
-                  color: colors.icon,
-                  fontWeight: "600",
-                }}>
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-
-            </ScrollView>
-
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={submitDeactivationRequest}
+                  disabled={!canDeactivate}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canDeactivate }}
+                  style={[
+                    styles.dangerButton,
+                    !canDeactivate && styles.disabled,
+                  ]}
+                >
+                  {saving ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={[styles.buttonText, { color: "#FFFFFF" }]}>
+                      Submit Request
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
           </View>
-
         </View>
       </Modal>
-
     </KeyboardAvoidingView>
   );
 }
 
+// Compact on web (mouse), larger touch targets on phones
+const CONTROL_HEIGHT = Platform.OS === "web" ? 40 : 48;
+
+const button = {
+  minHeight: CONTROL_HEIGHT,
+  borderRadius: 8,
+  paddingHorizontal: 16,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+} as const;
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-
-  scroll: {
-    flexGrow: 1,
-    justifyContent: "center",
+  flex: { flex: 1 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  scroll: { flexGrow: 1, padding: 16 },
+  page: { width: "100%", maxWidth: 1230, alignSelf: "center", gap: 16 },
+  pageWide: { flexDirection: "row", alignItems: "flex-start" },
+  side: { gap: 16 },
+  sideWide: { width: 280 },
+  card: { borderWidth: 1, borderRadius: 12, padding: 18 },
+  identity: { alignItems: "center" },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    marginBottom: 10,
+    backgroundColor: BRAND,
     alignItems: "center",
-    padding: 20,
+    justifyContent: "center",
   },
-  
-  card: {
-    borderRadius: 16,
-    padding: 20,
-
-    // iOS
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-
-    // Android
-    elevation: 5,
-  },
-
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-
-  subtitle: {
-    textAlign: "center",
-    marginTop: 5,
-    marginBottom: 20,
-  },
-
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginBottom: 6,
-  },
-
-  optional: {
-    fontWeight: "400",
-    color: "#888",
-  },
-
-  input: {
+  avatarText: { color: ON_BRAND, fontSize: 19, fontWeight: "700" },
+  name: { fontSize: 17, fontWeight: "700", textAlign: "center" },
+  badge: {
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 999,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 15,
+    borderColor: BRAND,
   },
-
-  button: {
-    backgroundColor: "#EBA937",
-    padding: 14,
-    borderRadius: 10,
-    marginTop: 10,
+  badgeText: { fontSize: 11, fontWeight: "700" },
+  sectionTitle: { fontSize: 16, fontWeight: "700" },
+  subtitle: { marginBottom: 14 },
+  row: { flexDirection: "row", gap: 14 },
+  selectText: { flex: 1, fontSize: 14 },
+  menu: {
+    width: "100%",
+    maxWidth: 380,
+    maxHeight: "70%",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 8,
   },
-
-  buttonText: {
-    color: "#fff",
-    textAlign: "center",
-    fontWeight: "600",
-    fontSize: 15,
+  menuTitle: { fontSize: 12, fontWeight: "700", padding: 10 },
+  option: {
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 10,
+    borderRadius: 8,
   },
-
-  messageBox: {
-    backgroundColor: "#E8F0FF",
+  optionActive: { backgroundColor: "rgba(235,169,55,0.18)" },
+  field: { marginBottom: 12 },
+  label: { fontSize: 13, fontWeight: "600", marginBottom: 5 },
+  hint: { fontSize: 12, lineHeight: 17, marginTop: 2 },
+  inputRow: {
+    minHeight: CONTROL_HEIGHT,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+  },
+  input: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 8 },
+  banner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
     padding: 10,
     borderRadius: 8,
-    marginBottom: 15,
+    marginBottom: 12,
   },
-
-  messageText: {
-    color: "#1D4ED8",
-    textAlign: "center",
-    fontSize: 13,
+  bannerText: { flex: 1, fontSize: 13, lineHeight: 19 },
+  footer: {
+    flexDirection: "column-reverse",
+    gap: 10,
+    borderTopWidth: 1,
+    paddingTop: 14,
+    marginTop: 2,
   },
-
-  center: {
+  footerWide: { flexDirection: "row", justifyContent: "space-between" },
+  actions: { flexDirection: "column-reverse", gap: 10 },
+  actionsWide: { flexDirection: "row", justifyContent: "flex-end" },
+  primaryButton: { ...button, backgroundColor: BRAND },
+  outlineButton: { ...button, borderWidth: 1 },
+  dangerButton: { ...button, backgroundColor: DANGER },
+  buttonText: { fontSize: 14, fontWeight: "600" },
+  disabled: { opacity: 0.45 },
+  danger: { padding: 14 },
+  dangerCard: { borderColor: "rgba(220,38,38,0.45)" },
+  dangerOutline: { borderColor: DANGER, marginTop: 10 },
+  overlay: {
     flex: 1,
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "center",
     alignItems: "center",
+    padding: 20,
   },
-  
-  deactivateButton: {
-    backgroundColor: "#DC2626",
-    padding: 14,
-    borderRadius: 10,
-    marginTop: 12,
+  modal: {
+    width: "100%",
+    maxWidth: 520,
+    maxHeight: "100%",
     borderWidth: 1,
-    borderColor: "#B91C1C",
+    borderRadius: 18,
+    padding: 20,
   },
-  
-  deactivateButtonText: {
-    color: "#FFFFFF",
-    textAlign: "center",
-    fontWeight: "600",
-    fontSize: 15,
+  modalBody: { flexShrink: 1, marginBottom: 12 },
+  modalText: { fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 10 },
+  submission: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 6,
+  },
+  submissionName: { fontSize: 13, fontWeight: "600" },
+  textArea: {
+    minHeight: 72,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
   },
 });

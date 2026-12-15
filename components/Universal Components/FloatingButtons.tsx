@@ -1,4 +1,3 @@
-
 import {
   MaterialCommunityIcons,
   MaterialIcons,
@@ -85,7 +84,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint },
+              { backgroundColor: theme.tint2 },
             ]}
             onPress={onAddFAQPress}
             activeOpacity={0.85}
@@ -94,7 +93,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name="quiz"
               size={28}
-              color={theme.background}
+              color="#111827"
             />
           </TouchableOpacity>
         </View>
@@ -108,7 +107,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint },
+              { backgroundColor: theme.tint2 },
             ]}
             onPress={onAddProcedurePress}
             activeOpacity={0.85}
@@ -117,7 +116,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name="post-add"
               size={28}
-              color={theme.background}
+              color="#111827"
             />
           </TouchableOpacity>
         </View>
@@ -142,7 +141,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint },
+              { backgroundColor: theme.tint2 },
             ]}
             onPress={onAdminPress}
             activeOpacity={0.85}
@@ -150,7 +149,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name={adminIcon}
               size={28}
-              color={theme.background}
+              color="#111827"
             />
           </TouchableOpacity>
         </View>
@@ -195,7 +194,7 @@ export default function FloatingButtons({
             <MaterialCommunityIcons
               name="robot-outline"
               size={30}
-              color={theme.background}
+              color="#111827"
             />
           </TouchableOpacity>
         </View>
@@ -226,7 +225,7 @@ export default function FloatingButtons({
           <MaterialCommunityIcons
             name="robot-outline"
             size={30}
-            color={theme.background}
+            color="#111827"
           />
         </TouchableOpacity>
       </View>
@@ -249,7 +248,7 @@ export default function FloatingButtons({
           <MaterialIcons
             name="description"
             size={26}
-            color={theme.background}
+            color="#111827"
           />
         </TouchableOpacity>
       </View>

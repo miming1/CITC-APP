@@ -1,14 +1,12 @@
-import {
-  MaterialIcons,
-} from "@expo/vector-icons";
+import { MaterialIcons } from "@expo/vector-icons";
 
 import {
   Platform,
   Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -61,6 +59,13 @@ interface Props {
   categories: FAQCategory[];
   onPressCategory: (category: FAQCategory) => void;
   onSeeAll?: () => void;
+  /** Optional helper line under the heading (same pattern as the student page). */
+  subtitle?: string;
+  /**
+   * Preview mode: only show the first N categories (dashboard).
+   * Leave undefined to list everything (FAQ page) — this keeps the old behaviour.
+   */
+  limit?: number;
 }
 
 
@@ -72,54 +77,77 @@ export default function AdminQuestionCategories({
   categories,
   onPressCategory,
   onSeeAll,
+  subtitle,
+  limit,
 }: Props) {
 
   const colorScheme = useColorScheme() ?? "light";
+  const isDark = colorScheme === "dark";
   const colors = Colors[colorScheme];
 
+  // Full list page (no "See All", no limit) = same look as the student page:
+  // no extra heading, no side padding, grid on wide screens.
+  const isListPage = !onSeeAll && typeof limit !== "number";
+  const { width } = useWindowDimensions();
+  const cols = !isListPage ? 1 : width >= 1200 ? 3 : width >= 768 ? 2 : 1;
+  const cardWidth: any =
+    cols === 1
+      ? "100%"
+      : Platform.OS === "web"
+      ? `calc(${100 / cols}% - ${((cols - 1) * 12) / cols}px)`
+      : `${100 / cols - 1}%`;
 
-  // Limit dashboard preview
-  const visibleCategories = categories.slice(0, 3);
+  const visibleCategories =
+    typeof limit === "number" ? categories.slice(0, limit) : categories;
+
+  // Same tile colours the student cards use.
+  const tileBg = isDark ? "#3A2C12" : "#FEF3C7";
+  const headingColor = isDark ? "#ECEDEE" : "#1E1340";
+  const subColor = isDark ? "#9BA1A6" : "#6B6485";
+
+  const countLabel = (n?: number) =>
+    typeof n === "number"
+      ? `${n} question${n === 1 ? "" : "s"}`
+      : "View FAQs in this category";
 
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isListPage && styles.containerFlush]}>
 
 
       {/* HEADER */}
-      <View style={styles.header}>
+      {!isListPage && (
+      <View style={styles.headerBlock}>
+        <View style={styles.header}>
 
-        <Text
-          style={[
-            styles.heading,
-            {
-              color: colors.text,
-            },
-          ]}
-        >
-          Question Categories
-        </Text>
-
-
-        {categories.length > 0 && onSeeAll && (
-          <TouchableOpacity
-            onPress={onSeeAll}
-            activeOpacity={0.7}
-          >
-            <Text
-              style={[
-                styles.seeAll,
-                {
-                  color: colors.tint2,
-                },
-              ]}
-            >
-              See All
+          <View style={styles.headingRow}>
+            <View style={[styles.headingAccent, { backgroundColor: colors.tint2 }]} />
+            <Text style={[styles.heading, { color: headingColor }]}>
+              Question Categories
             </Text>
-          </TouchableOpacity>
-        )}
+          </View>
 
+          {categories.length > 0 && onSeeAll && (
+            <Pressable
+              onPress={onSeeAll}
+              accessibilityRole="button"
+              accessibilityLabel="See all question categories"
+              style={({ pressed }) => [styles.seeAllRow, { opacity: pressed ? 0.6 : 1 }, webHover]}
+            >
+              <Text style={[styles.seeAll, { color: colors.tint2 }]}>
+                See All
+              </Text>
+              <MaterialIcons name="arrow-forward" size={16} color={colors.tint2} />
+            </Pressable>
+          )}
+
+        </View>
+
+        {subtitle ? (
+          <Text style={[styles.headerSub, { color: subColor }]}>{subtitle}</Text>
+        ) : null}
       </View>
+      )}
 
 
 
@@ -152,17 +180,21 @@ export default function AdminQuestionCategories({
 
       ) : (
 
-        visibleCategories.map((category) => (
+        <View style={styles.grid}>
+        {visibleCategories.map((category) => (
 
           <Pressable
             key={category.category_id}
             onPress={() => onPressCategory(category)}
+            accessibilityRole="button"
+            accessibilityLabel={`${category.category_name}. ${countLabel(category.faq_count)}`}
             style={(state: any) => [
               styles.card,
+              { width: cardWidth },
               webHover,
               {
                 backgroundColor: state.hovered
-                  ? colorScheme === "dark" ? "#1E293B" : "#FFFBF2"
+                  ? isDark ? "#1E293B" : "#FFFBF2"
                   : colors.background,
                 borderColor: state.hovered ? "#EBA937" : colors.border,
                 opacity: state.pressed ? 0.9 : 1,
@@ -172,16 +204,11 @@ export default function AdminQuestionCategories({
           >
 
 
-            {/* YELLOW ACCENT */}
+            {/* ICON TILE */}
 
-            <View
-              style={[
-                styles.accentBar,
-                {
-                  backgroundColor: "#EBA937",
-                },
-              ]}
-            />
+            <View style={[styles.iconTile, { backgroundColor: tileBg }]}>
+              <MaterialIcons name="help-outline" size={22} color={colors.tint2} />
+            </View>
 
 
 
@@ -196,6 +223,7 @@ export default function AdminQuestionCategories({
                     color: colors.text,
                   },
                 ]}
+                numberOfLines={1}
               >
                 {category.category_name}
               </Text>
@@ -209,7 +237,7 @@ export default function AdminQuestionCategories({
                   },
                 ]}
               >
-                View FAQs in this category
+                {countLabel(category.faq_count)}
               </Text>
 
 
@@ -228,7 +256,8 @@ export default function AdminQuestionCategories({
 
           </Pressable>
 
-        ))
+        ))}
+        </View>
 
       )}
 
@@ -244,10 +273,30 @@ export default function AdminQuestionCategories({
 
 const styles = StyleSheet.create({
 
+  // marginBottom used to be 140, which left a huge empty gap at the end of
+  // the dashboard. The FAQ page already pads its own ScrollView for the
+  // floating button, so a normal gap is enough here.
   container: {
-    marginTop: 30,
+    marginTop: 26,
     paddingHorizontal: 16,
-    marginBottom: 140,
+    marginBottom: 24,
+  },
+
+  containerFlush: {
+    paddingHorizontal: 0,
+    marginTop: 8,
+    marginBottom: 40,
+  },
+
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 12,
+  },
+
+
+  headerBlock: {
+    marginBottom: 14,
   },
 
 
@@ -255,13 +304,41 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 16,
+  },
+
+
+  headingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flexShrink: 1,
+  },
+
+
+  headingAccent: {
+    width: 5,
+    height: 24,
+    borderRadius: 4,
   },
 
 
   heading: {
     fontSize: 20,
     fontWeight: "700",
+  },
+
+
+  headerSub: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 6,
+  },
+
+
+  seeAllRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
 
 
@@ -278,7 +355,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
 
-    padding: 18,
+    padding: 14,
     marginBottom: 12,
 
     overflow: "hidden",
@@ -295,10 +372,12 @@ const styles = StyleSheet.create({
   },
 
 
-  accentBar: {
-    width: 5,
-    height: "100%",
-    borderRadius: 10,
+  iconTile: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
     marginRight: 14,
   },
 

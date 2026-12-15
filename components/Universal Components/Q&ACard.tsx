@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -7,7 +8,6 @@ import {
   useColorScheme,
 } from "react-native";
 
-import { useState } from "react";
 import { Colors } from "../../constants/theme";
 
 interface Props {
@@ -15,24 +15,23 @@ interface Props {
   answer: string;
 }
 
-export default function FAQCard({
-  question,
-  answer,
-}: Props) {
-
+export default function FAQCard({ question, answer }: Props) {
   const [open, setOpen] = useState(false);
 
   const colorScheme = useColorScheme() ?? "light";
   const colors = Colors[colorScheme];
+  const accent = colorScheme === "light" ? colors.tint : colors.tint2;
 
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: colors.background,
-          borderColor: colors.border,
+          backgroundColor:
+            colorScheme === "dark" ? "#1E293B" : colors.background,
+          borderColor: open ? accent : colors.border,
         },
+        open && styles.cardOpen,
       ]}
     >
       <TouchableOpacity
@@ -44,48 +43,48 @@ export default function FAQCard({
           <View
             style={[
               styles.accentBar,
-              {
-                backgroundColor: colors.tint2,
-              },
+              { backgroundColor: accent, opacity: open ? 1 : 0.6 },
             ]}
           />
 
-          <Text
-            style={[
-              styles.question,
-              {
-                color: colors.text,
-              },
-            ]}
-          >
+          <Text style={[styles.question, { color: colors.text }]}>
             {question}
           </Text>
         </View>
 
-        <MaterialIcons
-          name={
-            open
-              ? "keyboard-arrow-up"
-              : "keyboard-arrow-down"
-          }
-          size={28}
-          color={colors.tint}
-        />
+        <View
+          style={[
+            styles.chevron,
+            { backgroundColor: open ? accent : accent + "26" },
+          ]}
+        >
+          <MaterialIcons
+            name={open ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+            size={16}
+            color={open ? "#FFFFFF" : accent}
+          />
+        </View>
       </TouchableOpacity>
-
 
       {open && (
         <View
-          style={[styles.answerContainer]}
+          style={[
+            styles.answerContainer,
+            {
+              backgroundColor:
+                colorScheme === "dark" ? "rgba(15,23,42,0.55)" : accent + "14",
+              borderLeftColor: accent,
+            },
+          ]}
         >
-          <Text
-            style={[
-              styles.answer,
-              {
-                color: colors.icon,
-              },
-            ]}
-          >
+          <View style={styles.answerHeader}>
+            <MaterialIcons name="lightbulb-outline" size={13} color={accent} />
+            <Text style={[styles.answerLabel, { color: accent }]}>
+              ANSWER
+            </Text>
+          </View>
+
+          <Text style={[styles.answer, { color: colors.text }]}>
             {answer}
           </Text>
         </View>
@@ -94,24 +93,32 @@ export default function FAQCard({
   );
 }
 
-
 const styles = StyleSheet.create({
-
   card: {
+    width: "100%",
+    maxWidth: 960,
     borderWidth: 1,
-    borderRadius: 16,
-    marginBottom: 12,
-    padding: 14,
+    borderRadius: 10,
+    marginBottom: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     overflow: "hidden",
   },
 
+  cardOpen: {
+    borderWidth: 1.5,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
 
   questionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-
 
   questionContent: {
     flexDirection: "row",
@@ -120,34 +127,53 @@ const styles = StyleSheet.create({
     paddingRight: 10,
   },
 
-
   accentBar: {
-    width: 5,
+    width: 3,
     height: "100%",
-    minHeight: 28,
-    borderRadius: 10,
-    marginRight: 12,
+    minHeight: 18,
+    borderRadius: 2,
+    marginRight: 10,
   },
-
 
   question: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
+    fontSize: 14,
+    fontWeight: "600",
     lineHeight: 20,
   },
 
+  chevron: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
   answerContainer: {
-    marginTop: 14,
-    borderRadius: 12,
-    padding: 14,
+    marginTop: 10,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
 
+  answerHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 4,
+  },
+
+  answerLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
 
   answer: {
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 20,
+    opacity: 0.92,
   },
-
 });

@@ -277,27 +277,29 @@ export default function UserDashboard() {
         showsVerticalScrollIndicator={true}
       >
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
-          {/* SEARCH */}
-          <SearchBar
-            placeholder="Search procedures or FAQs..."
-            onSearch={() => {
-              router.push({
-                pathname: "/SearchResults",
-                params: { query: search, roleId: 1 },
-              });
-            }}
-            onChangeText={setSearch}
-          />
-
-          {/* INTRO: tells the student what this page is for */}
+          {/* HERO: question first, search box right under it */}
           <View style={styles.intro}>
             <Text style={[styles.introTitle, { color: textPri }]}>
               What do you need help with today?
             </Text>
             <Text style={[styles.introSub, { color: textSec }]}>
-              Pick a shortcut below, or search above to find a procedure or an
-              answer.
+              Search for a procedure or an answer, or pick a shortcut below.
             </Text>
+          </View>
+
+          <View style={styles.searchWrap}>
+            <SearchBar
+              placeholder="Search Procedures or FAQs"
+              value={search}
+              onChangeText={setSearch}
+              onSearch={(q) => {
+                if (!q.trim()) return;
+                router.push({
+                  pathname: "/SearchResults",
+                  params: { query: q, roleId: 1 },
+                });
+              }}
+            />
           </View>
 
           {/* QUICK ACTIONS */}
@@ -399,7 +401,7 @@ export default function UserDashboard() {
             <View style={styles.loading}>
               <ActivityIndicator size="large" color={colors.tint2} />
               <Text style={{ color: textSec, marginTop: 10 }}>
-                Loading procedures and FAQs…
+                Loading Procedures and FAQs
               </Text>
             </View>
           ) : (
@@ -478,13 +480,23 @@ const styles = StyleSheet.create({
     paddingBottom: 160,
   },
 
-  // ── Intro ──
+  // ── Hero ──
   intro: {
     paddingHorizontal: 16,
-    marginTop: 18,
+    marginTop: 8,
+    marginBottom: 16,
+    alignItems: "center",
   },
-  introTitle: { fontSize: 22, fontWeight: "800" },
-  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4 },
+  introTitle: { fontSize: 22, fontWeight: "800", textAlign: "center" },
+  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4, textAlign: "center" },
+  searchWrap: {
+    width: "100%",
+    maxWidth: 672, // 640 bar + 16 padding each side
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    // Keeps the suggestion dropdown above the content below it.
+    zIndex: 20,
+  },
 
   // ── Section headings (match Process page) ──
   sectionPad: {

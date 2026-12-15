@@ -1,3 +1,4 @@
+// constants/api.ts
 export const API_BASE_URL = 'http://localhost:8000/api';
 
 export const ENDPOINTS = {
@@ -35,7 +36,7 @@ export const ENDPOINTS = {
   verifyResetOtp:  `${API_BASE_URL}/auth/verify-otp/`,
   resetPassword:   `${API_BASE_URL}/auth/reset-password/`,
 
-    // ── ACCOUNT MANAGEMENT ─────────────────────
+  // ── ACCOUNT MANAGEMENT ─────────────────────
   offices:       `${API_BASE_URL}/offices/`,
   accounts:      `${API_BASE_URL}/accounts/`,
   createAccount: `${API_BASE_URL}/accounts/create/`,

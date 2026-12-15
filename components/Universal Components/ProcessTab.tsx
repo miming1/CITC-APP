@@ -1,3 +1,4 @@
+import { MaterialIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
   Modal,
@@ -6,6 +7,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useColorScheme,
   useWindowDimensions
 } from "react-native";
 
@@ -68,6 +70,28 @@ export default function ProcessTab({
   const [showMenu, setShowMenu] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
+  const isWide = width >= 1024;
+  const cols = isDesktop ? 3 : width >= 480 ? 2 : 1;
+  const tileWidth = cols === 3 ? "32.4%" : cols === 2 ? "49%" : "100%";
+  const tileGap = cols === 3 ? "1.4%" : cols === 2 ? "2%" : "0%";
+  const colorScheme = useColorScheme() ?? "light";
+  const accent = colorScheme === "light" ? colors.tint : colors.tint2;
+  const tileBg = colorScheme === "dark" ? "#1E293B" : "#F8FAFC";
+  const [focusedField, setFocusedField] = useState<string | null>(null);
+  const fieldColors: any = {
+    color: colors.text,
+    borderColor: colors.border,
+    backgroundColor: tileBg,
+    outlineStyle: "none",
+  };
+  const fs = (id: string) => [
+    fieldColors,
+    focusedField === id && { borderColor: accent },
+  ];
+  const fp = (id: string) => ({
+    onFocus: () => setFocusedField(id),
+    onBlur: () => setFocusedField((cur) => (cur === id ? null : cur)),
+  });
   const [showResetModal, setShowResetModal] = useState(false);
   // =========================================================
   // REQUIREMENTS
@@ -169,7 +193,7 @@ export default function ProcessTab({
         {
           position: "relative",
         },
-        isDesktop && styles.desktopContainer,
+        isWide && styles.desktopContainer,
       ]}
     >
       {/* ========================= */}
@@ -214,6 +238,7 @@ export default function ProcessTab({
 
       {isEditing ? (
         <TextInput
+          placeholderTextColor={colors.icon}
           value={procedure?.procedure_name ?? ""}
           onChangeText={(text) =>
             setProcedure({
@@ -221,13 +246,8 @@ export default function ProcessTab({
               procedure_name: text,
             })
           }
-          style={[
-            styles.titleInput,
-            {
-              color: colors.text,
-              borderColor: colors.border,
-            },
-          ]}
+{...fp("title")}
+          style={[styles.titleInput, fs("title")]}
         />
       ) : (
         <Text
@@ -246,6 +266,7 @@ export default function ProcessTab({
 
       {isEditing ? (
         <TextInput
+          placeholderTextColor={colors.icon}
           value={procedure?.description ?? ""}
           onChangeText={(text) =>
             setProcedure({
@@ -254,21 +275,15 @@ export default function ProcessTab({
             })
           }
           multiline
-          style={[
-            styles.input,
-            {
-              color: colors.text,
-              borderColor: colors.border,
-            },
-          ]}
+{...fp("desc")}
+          style={[styles.input, fs("desc")]}
         />
       ) : (
         <Text
-          style={{
-            color: colors.icon,
-            marginTop: 8,
-            marginBottom: 16,
-          }}
+          style={[
+            styles.description,
+            { color: colors.icon },
+          ]}
         >
           {procedure?.description}
         </Text>
@@ -279,130 +294,166 @@ export default function ProcessTab({
       {/* ========================= */}
 
       <View style={styles.sectionHeader}>
-        <Text
-          style={[
-            styles.sectionTitle,
-            { color: colors.text },
-          ]}
-        >
-          Requirements
-        </Text>
+        <View style={styles.sectionLeft}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.text },
+            ]}
+          >
+            Requirements
+          </Text>
+
+          <View style={[styles.countBadge, { backgroundColor: accent + "26" }]}>
+            <Text style={[styles.countText, { color: accent }]}>
+              {requirements.length}
+            </Text>
+          </View>
+        </View>
 
         {isEditing && (
-          <TouchableOpacity onPress={addRequirement}>
-            <Text style={{ color: colors.tint }}>
-              + Add
+          <TouchableOpacity
+            onPress={addRequirement}
+            style={[styles.addBtn, { borderColor: accent }]}
+          >
+            <MaterialIcons name="add" size={16} color={accent} />
+            <Text style={[styles.addText, { color: accent }]}>
+              Add
             </Text>
           </TouchableOpacity>
         )}
       </View>
 
+      <View style={!isEditing ? styles.chipWrap : undefined}>
       {requirements.map((req, index) => (
         <View
           key={req.requirement_id ?? index}
-          style={styles.rowItem}
+          style={[
+            isEditing ? styles.rowItem : [
+                styles.chip,
+                {
+                  width: tileWidth,
+                  marginRight: index % cols !== cols - 1 ? tileGap : "0%",
+                },
+              ],
+            {
+              borderColor: colors.border,
+              backgroundColor: isEditing ? "transparent" : tileBg,
+            },
+          ]}
         >
           {isEditing ? (
-            <>
+            <View style={styles.reqEditRow}>
               <TextInput
+                placeholderTextColor={colors.icon}
+                placeholder="Requirement name"
                 value={req.requirement_name ?? ""}
                 onChangeText={(text) => {
                   const updated = [...requirements];
                   updated[index].requirement_name = text;
                   setRequirements(updated);
                 }}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                  },
-                ]}
+{...fp(`req-${index}`)}
+                style={[styles.input, styles.reqInput, fs(`req-${index}`)]}
               />
 
               <TouchableOpacity
-                style={styles.checkboxRow}
+                style={styles.docToggle}
                 onPress={() => toggleRequirementDocument(index)}
               >
                 <View
                   style={[
                     styles.checkbox,
-                    {
-                      borderColor: colors.border,
-                    },
+                    { borderColor: colors.border },
                     req.is_document && {
-                      backgroundColor: colors.tint,
-                      borderColor: colors.tint,
+                      backgroundColor: accent,
+                      borderColor: accent,
                     },
                   ]}
                 >
                   {req.is_document && (
-                    <Text style={{ color: "#fff" }}>
-                      ✓
-                    </Text>
+                    <MaterialIcons name="check" size={14} color="#111827" />
                   )}
                 </View>
 
-                <Text
-                  style={{
-                    color: colors.text,
-                    marginLeft: 8,
-                  }}
-                >
+                <Text style={[styles.docToggleText, { color: colors.text }]}>
                   Track as document
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={() => removeRequirement(index)}
+                style={styles.iconRemove}
+                accessibilityLabel="Remove requirement"
               >
-                <Text style={{ color: "red" }}>
-                  Remove
-                </Text>
+                <MaterialIcons name="delete-outline" size={18} color="#DC2626" />
               </TouchableOpacity>
-            </>
+            </View>
           ) : (
-            <Text
-              style={{
-                color: colors.text,
-                marginVertical: 4,
-              }}
-            >
-              • {req.requirement_name}
-            </Text>
+            <View style={styles.reqView}>
+              <View style={[styles.reqBar, { backgroundColor: accent }]} />
+
+              <Text
+                style={[
+                  styles.reqText,
+                  { color: colors.text },
+                ]}
+              >
+                {req.requirement_name}
+              </Text>
+            </View>
           )}
         </View>
       ))}
+      </View>
 
       {/* ========================= */}
       {/* STEPS */}
       {/* ========================= */}
 
-      <View style={styles.sectionHeader}>
-        <Text
-          style={[
-            styles.sectionTitle,
-            { color: colors.text },
-          ]}
-        >
-          Steps
-        </Text>
+      <View style={[styles.sectionHeader, styles.stepsHeader]}>
+        <View style={styles.sectionLeft}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.text },
+            ]}
+          >
+            Steps
+          </Text>
+
+          <View style={[styles.countBadge, { backgroundColor: accent + "26" }]}>
+            <Text style={[styles.countText, { color: accent }]}>
+              {!isAdmin && !isEditing && steps.length > 0
+                ? `${checkedSteps.length}/${steps.length}`
+                : steps.length}
+            </Text>
+          </View>
+        </View>
 
         <View style={styles.stepActions}>
           {/* STUDENT RESET BUTTON */}
           {!isAdmin && !isEditing && checkedSteps.length > 0 && (
-            <TouchableOpacity onPress={resetChecklist}>
+            <TouchableOpacity
+              onPress={resetChecklist}
+              style={styles.resetBtn}
+            >
+              <MaterialIcons name="refresh" size={14} color="#DC2626" />
               <Text style={styles.resetText}>
-                Reset Checklist
+                Reset
               </Text>
             </TouchableOpacity>
           )}
 
           {/* ADMIN ADD BUTTON */}
           {isEditing && (
-            <TouchableOpacity onPress={addStep}>
-              <Text style={{ color: colors.tint }}>
-                + Add
+            <TouchableOpacity
+              onPress={addStep}
+              style={[styles.addBtn, { borderColor: accent }]}
+            >
+              <MaterialIcons name="add" size={16} color={accent} />
+              <Text style={[styles.addText, { color: accent }]}>
+                Add
               </Text>
             </TouchableOpacity>
           )}
@@ -412,20 +463,38 @@ export default function ProcessTab({
       {steps.map((step, index) => (
         <View
           key={step.step_id ?? index}
-          style={styles.stepCard}
+          style={[
+            styles.stepCard,
+            isEditing && {
+              borderWidth: 1,
+              borderRadius: 10,
+              padding: 12,
+              borderColor: colors.border,
+              backgroundColor: "transparent",
+            },
+          ]}
         >
           {isEditing ? (
             <>
-              <Text
-                style={{
-                  color: colors.text,
-                  fontWeight: "600",
-                }}
-              >
-                Step {index + 1}
-              </Text>
+              <View style={styles.stepEditHeader}>
+                <Text style={[styles.stepEditLabel, { color: accent }]}>
+                  STEP {index + 1}
+                </Text>
+
+                <TouchableOpacity
+                  onPress={() => removeStep(index)}
+                  style={styles.removeBtn}
+                >
+                  <MaterialIcons name="delete-outline" size={16} color="#DC2626" />
+                  <Text style={styles.removeText}>
+                    Remove
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
               <TextInput
+                placeholderTextColor={colors.icon}
+                placeholder="Step description"
                 value={step.step_description}
                 onChangeText={(text) => {
                   const updated = [...steps];
@@ -433,56 +502,37 @@ export default function ProcessTab({
                   setSteps(updated);
                 }}
                 multiline
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                  },
-                ]}
+{...fp(`step-${index}`)}
+                style={[styles.input, styles.stepInput, fs(`step-${index}`)]}
               />
 
-              <TextInput
-                value={step.office_location ?? ""}
-                onChangeText={(text) => {
-                  const updated = [...steps];
-                  updated[index].office_location = text;
-                  setSteps(updated);
-                }}
-                placeholder="Office location"
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                  },
-                ]}
-              />
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholderTextColor={colors.icon}
+                  value={step.office_location ?? ""}
+                  onChangeText={(text) => {
+                    const updated = [...steps];
+                    updated[index].office_location = text;
+                    setSteps(updated);
+                  }}
+                  placeholder="Office location"
+{...fp(`loc-${index}`)}
+                  style={[styles.input, styles.inlineInput, fs(`loc-${index}`)]}
+                />
 
-              <TextInput
-                value={step.reference_link ?? ""}
-                onChangeText={(text) => {
-                  const updated = [...steps];
-                  updated[index].reference_link = text;
-                  setSteps(updated);
-                }}
-                placeholder="Reference link"
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                  },
-                ]}
-              />
-
-              <TouchableOpacity
-                onPress={() => removeStep(index)}
-              >
-                <Text style={{ color: "red" }}>
-                  Remove Step
-                </Text>
-              </TouchableOpacity>
+                <TextInput
+                  placeholderTextColor={colors.icon}
+                  value={step.reference_link ?? ""}
+                  onChangeText={(text) => {
+                    const updated = [...steps];
+                    updated[index].reference_link = text;
+                    setSteps(updated);
+                  }}
+                  placeholder="Reference link"
+{...fp(`link-${index}`)}
+                  style={[styles.input, styles.inlineInput, fs(`link-${index}`)]}
+                />
+              </View>
             </>
           ) : (
             <StepItem
@@ -519,9 +569,10 @@ export default function ProcessTab({
         <View style={styles.actions}>
           <TouchableOpacity
             onPress={onCancel}
-            style={styles.cancelBtn}
+            style={[styles.cancelBtn, { borderColor: colors.border }]}
           >
-            <Text style={{ color: "#FFF" }}>
+            <MaterialIcons name="close" size={16} color={colors.text} />
+            <Text style={[styles.actionText, { color: colors.text }]}>
               Cancel
             </Text>
           </TouchableOpacity>
@@ -531,9 +582,10 @@ export default function ProcessTab({
               console.log("SAVE BUTTON PRESSED");
               onSave();
             }}
-            style={styles.saveBtn}
+            style={[styles.saveBtn, { backgroundColor: accent }]}
           >
-            <Text style={{ color: "#FFF" }}>
+            <MaterialIcons name="check" size={16} color="#111827" />
+            <Text style={[styles.actionText, { color: "#111827" }]}>
               Save
             </Text>
           </TouchableOpacity>
@@ -594,19 +646,21 @@ export default function ProcessTab({
 const styles = StyleSheet.create({
   container: {
     width: "100%",
+    paddingTop: 15,
+    paddingBottom: 0,
   },
 
   desktopContainer: {
-    width: "97%",
+    width: "95%",
     maxWidth: 1600,
     alignSelf: "center",
   },
   
   menuContainer: {
-    alignItems: "flex-end",
-    marginBottom: 6,
+    position: "absolute",
+    top: 0,
+    right: 0,
     zIndex: 50,
-    position: "relative",
   },
 
   menuDots: {
@@ -619,9 +673,14 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "700",
-    marginTop: 4,
+    marginBottom: 4,
+  },
+
+  description: {
+    fontSize: 14,
+    marginBottom: 14,
   },
 
   titleInput: {
@@ -633,7 +692,6 @@ const styles = StyleSheet.create({
   },
 
   sectionTitle: {
-    marginTop: 20,
     fontSize: 18,
     fontWeight: "700",
   },
@@ -642,22 +700,246 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginTop: 5,
+    marginTop: 16,
+    marginBottom: 10,
+  },
+
+  stepsHeader: {
+    marginTop: 16,
+  },
+
+  sectionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  sectionIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  countBadge: {
+    minWidth: 22,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 999,
+    alignItems: "center",
+  },
+
+  countText: {
+    fontSize: 11,
+    fontWeight: "800",
+  },
+
+  addBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 3,
+    paddingHorizontal: 10,
+  },
+
+  addText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  removeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    marginTop: 0,
+  },
+
+  removeText: {
+    color: "#DC2626",
+    fontWeight: "600",
+    fontSize: 13,
+  },
+
+  reqView: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  reqDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+
+  reqIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  reqText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+  },
+
+  docTag: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+
+  docTagText: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+
+  resetBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: "#DC2626",
+    borderRadius: 999,
+    paddingVertical: 3,
+    paddingHorizontal: 10,
+  },
+
+  actionText: {
+    fontWeight: "700",
+    fontSize: 13,
+  },
+
+  reqEditRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  reqInput: {
+    flex: 1,
+    minWidth: 200,
+    marginTop: 0,
+  },
+
+  docToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+
+  docToggleText: {
+    fontSize: 13,
+  },
+
+  iconRemove: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(220,38,38,0.12)",
+  },
+
+  stepEditHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+
+  stepEditLabel: {
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+
+  stepInput: {
+    minHeight: 52,
+    textAlignVertical: "top",
+  },
+
+  inlineRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+
+  inlineInput: {
+    flex: 1,
+    minWidth: 180,
   },
 
   input: {
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
-    marginTop: 8,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginTop: 6,
+    fontSize: 14,
+  },
+
+  chipWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-start",
+  },
+
+  chip: {
+    marginBottom: 8,
+    justifyContent: "center",
+    minHeight: 38,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+
+  reqBar: {
+    width: 3,
+    height: 16,
+    borderRadius: 2,
+  },
+
+  reqGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+
+  rowItemGrid: {
+    width: "49.5%",
   },
 
   rowItem: {
-    marginBottom: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginBottom: 6,
   },
 
   stepCard: {
-    marginTop: 12,
+    marginTop: 0,
+    marginBottom: 0,
+  },
+
+  stepCardOld: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 8,
   },
 
   actions: {
@@ -668,16 +950,21 @@ const styles = StyleSheet.create({
   },
 
   saveBtn: {
-    backgroundColor: "#2563EB",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: 18,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: 8,
   },
 
   cancelBtn: {
-    backgroundColor: "#6B7280",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
     borderRadius: 8,
   },
 
@@ -688,10 +975,10 @@ const styles = StyleSheet.create({
   },
 
   checkbox: {
-    width: 18,
-    height: 18,
-    borderWidth: 1,
-    borderRadius: 4,
+    width: 20,
+    height: 20,
+    borderWidth: 1.5,
+    borderRadius: 5,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -703,9 +990,8 @@ const styles = StyleSheet.create({
 
   resetText: {
     color: "#DC2626",
-    fontSize: 13,
-    fontWeight: "600",
-    textDecorationLine: "underline",
+    fontSize: 12,
+    fontWeight: "700",
   },
 
   modalOverlay: {

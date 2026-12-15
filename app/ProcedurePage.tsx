@@ -326,7 +326,7 @@ export default function ProcessListScreen() {
       >
         <View style={[s.container, isDesktop && s.desktopContainer]}>
           {/* SEARCH */}
-          <SearchBar placeholder="Search processes…" onChangeText={setSearch} />
+          <SearchBar placeholder="Search Procedures" onChangeText={setSearch} />
 
           {/* ───────── PROCEDURES ───────── */}
           <View style={s.sectionHeader}>
@@ -361,7 +361,7 @@ export default function ProcessListScreen() {
           {loading && (
             <View style={s.centered}>
               <ActivityIndicator size="large" color={colors.tint2} />
-              <Text style={{ color: textSec }}>Loading procedures…</Text>
+              <Text style={{ color: textSec }}>Loading Procedures</Text>
             </View>
           )}
 

@@ -331,7 +331,7 @@ export default function ProcessScreen() {
 
       <TabSwitcher activeTab={activeTab} setActiveTab={setActiveTab} />
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 16 }}>
         {activeTab === "procedure" ? (
           <ProcessTab
             procedure={procedure}
@@ -348,8 +348,10 @@ export default function ProcessScreen() {
             setCheckedSteps={setCheckedSteps}
             onEdit={() => setIsEditingProcedure(true)}
             onCancel={async () => {
-              await fetchAll();
               setIsEditingProcedure(false);
+              setDeletedSteps([]);
+              setDeletedRequirements([]);
+              fetchAll();
             }}
             onSave={() => setShowAdminAuthModal(true)}
             onDelete={() => {

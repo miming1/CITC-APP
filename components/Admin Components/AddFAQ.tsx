@@ -51,6 +51,19 @@ export default function FAQModal({
   const [question,setQuestion] = useState("");
   const [answer,setAnswer] = useState("");
 
+  const accent = colors.tint2 ?? colors.tint;
+  const [focused,setFocused] = useState<string | null>(null);
+
+  const fieldStyle = (id: string): any => [
+    styles.input,
+    {
+      color: colors.text,
+      borderColor: focused === id ? accent : colors.border,
+      backgroundColor: colorScheme === "dark" ? "#1E293B" : "#F8FAFC",
+      outlineStyle: "none",
+    },
+  ];
+
 
 
   useEffect(()=>{
@@ -159,9 +172,9 @@ export default function FAQModal({
 
                 name="help-outline"
 
-                size={28}
+                size={22}
 
-                color={colors.tint2}
+                color={accent}
 
               />
 
@@ -251,20 +264,7 @@ export default function FAQModal({
 
 
 
-          <Text
-
-            style={[
-              styles.label,
-              {
-                color:colors.text
-              }
-            ]}
-
-          >
-
-            Question
-
-          </Text>
+          <Text style={[styles.label,{color:accent}]}>QUESTION</Text>
 
 
 
@@ -280,19 +280,9 @@ export default function FAQModal({
 
             multiline
 
-            style={[
-              styles.input,
-              {
-                color:colors.text,
-
-                borderColor:colors.border,
-
-                backgroundColor:
-                  colorScheme==="dark"
-                  ? "rgba(255,255,255,0.05)"
-                  : "#F8FAFC"
-              }
-            ]}
+            onFocus={()=>setFocused("q")}
+            onBlur={()=>setFocused(null)}
+            style={fieldStyle("q")}
 
           />
 
@@ -300,20 +290,7 @@ export default function FAQModal({
 
 
 
-          <Text
-
-            style={[
-              styles.label,
-              {
-                color:colors.text
-              }
-            ]}
-
-          >
-
-            Answer
-
-          </Text>
+          <Text style={[styles.label,{color:accent}]}>ANSWER</Text>
 
 
 
@@ -330,19 +307,9 @@ export default function FAQModal({
 
             multiline
 
-            style={[
-              styles.input,
-              {
-                color:colors.text,
-
-                borderColor:colors.border,
-
-                backgroundColor:
-                  colorScheme==="dark"
-                  ? "rgba(255,255,255,0.05)"
-                  : "#F8FAFC"
-              }
-            ]}
+            onFocus={()=>setFocused("a")}
+            onBlur={()=>setFocused(null)}
+            style={[...fieldStyle("a"), {minHeight:96}]}
 
           />
 
@@ -371,11 +338,14 @@ export default function FAQModal({
 
             >
 
+              <MaterialIcons name="close" size={16} color={colors.text} />
+
               <Text
 
                 style={{
                   color:colors.text,
-                  fontWeight:"600"
+                  fontWeight:"700",
+                  fontSize:13,
                 }}
 
               >
@@ -384,10 +354,7 @@ export default function FAQModal({
 
               </Text>
 
-
             </TouchableOpacity>
-
-
 
 
 
@@ -396,13 +363,15 @@ export default function FAQModal({
               style={[
                 styles.save,
                 {
-                  backgroundColor:colors.tint
+                  backgroundColor:accent
                 }
               ]}
 
               onPress={handleSave}
 
             >
+
+              <MaterialIcons name="check" size={16} color="#111827" />
 
               <Text style={styles.saveText}>
 
@@ -447,10 +416,10 @@ const styles = StyleSheet.create({
 
   container:{
     width:"100%",
-    maxWidth:500,
-    borderRadius:24,
+    maxWidth:460,
+    borderRadius:16,
     borderWidth:1,
-    padding:24,
+    padding:18,
     elevation:12,
   },
 
@@ -458,17 +427,17 @@ const styles = StyleSheet.create({
   header:{
     flexDirection:"row",
     alignItems:"center",
-    marginBottom:22,
+    marginBottom:12,
   },
 
 
   iconBox:{
-    width:54,
-    height:54,
-    borderRadius:16,
+    width:40,
+    height:40,
+    borderRadius:12,
     justifyContent:"center",
     alignItems:"center",
-    marginRight:14,
+    marginRight:12,
   },
 
 
@@ -478,31 +447,33 @@ const styles = StyleSheet.create({
 
 
   title:{
-    fontSize:22,
+    fontSize:18,
     fontWeight:"700",
   },
 
 
   subtitle:{
-    fontSize:13,
-    marginTop:3,
+    fontSize:12,
+    marginTop:2,
   },
 
 
   label:{
-    fontSize:15,
-    fontWeight:"700",
-    marginBottom:8,
-    marginTop:12,
+    fontSize:11,
+    fontWeight:"800",
+    letterSpacing:0.8,
+    marginBottom:6,
+    marginTop:10,
   },
 
 
   input:{
     borderWidth:1,
-    borderRadius:16,
-    padding:14,
-    minHeight:100,
-    fontSize:15,
+    borderRadius:8,
+    paddingVertical:8,
+    paddingHorizontal:10,
+    minHeight:56,
+    fontSize:14,
     textAlignVertical:"top",
   },
 
@@ -510,29 +481,36 @@ const styles = StyleSheet.create({
   actions:{
     flexDirection:"row",
     justifyContent:"flex-end",
-    gap:12,
-    marginTop:20,
+    gap:10,
+    marginTop:16,
   },
 
 
   cancel:{
+    flexDirection:"row",
+    alignItems:"center",
+    gap:6,
     borderWidth:1,
-    borderRadius:14,
-    paddingHorizontal:18,
-    paddingVertical:12,
+    borderRadius:8,
+    paddingHorizontal:14,
+    paddingVertical:8,
   },
 
 
   save:{
-    borderRadius:14,
-    paddingHorizontal:20,
-    paddingVertical:12,
+    flexDirection:"row",
+    alignItems:"center",
+    gap:6,
+    borderRadius:8,
+    paddingHorizontal:16,
+    paddingVertical:8,
   },
 
 
   saveText:{
-    color:"#fff",
+    color:"#111827",
     fontWeight:"700",
+    fontSize:13,
   },
 
 });
