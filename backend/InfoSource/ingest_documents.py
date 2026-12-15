@@ -1,4 +1,3 @@
-
 import re
 from pathlib import Path
 
@@ -54,6 +53,10 @@ COLLECTION_NAME = "citc_knowledge_v2"
 MAX_CHUNK_SIZE = 1200
 BATCH_SIZE = 50
 
+# How much of the previous chunk (or previous page) is repeated at the start
+# of the next chunk, so sentences cut at a boundary are not lost.
+OVERLAP_CHARS = 250
+
 
 # ==========================================
 # 3. TEXT CLEANING
@@ -62,15 +65,11 @@ BATCH_SIZE = 50
 def clean_text(text):
     text = text.replace("\x00", "")
 
-    lines = []
-
-    for line in text.splitlines():
-        line = re.sub(r"[ \t]+", " ", line).strip()
-
-        if line:
-            lines.append(line)
-
-    return "\n".join(lines)
+    # Collapse ALL whitespace (including line breaks) into single spaces.
+    # Some PDFs extract one word per line, which wastes space and weakens
+    # the embeddings. The chunking below works on sentences, so line
+    # breaks are not needed.
+    return re.sub(r"\s+", " ", text).strip()
 
 
 # ==========================================
@@ -129,7 +128,33 @@ def split_into_chunks(text):
 
 
 # ==========================================
-# 5. GENERATE EMBEDDINGS
+# 5. OVERLAP BETWEEN CHUNKS AND PAGES
+# ==========================================
+
+def tail_of(text, size=OVERLAP_CHARS):
+    """Last `size` characters of text, starting at a word boundary."""
+    if len(text) <= size:
+        return text
+
+    piece = text[-size:]
+    space = piece.find(" ")
+
+    return piece[space + 1:] if space != -1 else piece
+
+
+def add_overlap(chunks, carry):
+    """Start each chunk with the end of the chunk (or page) before it."""
+    result = []
+
+    for chunk in chunks:
+        result.append(f"{carry} {chunk}".strip() if carry else chunk)
+        carry = tail_of(chunk)
+
+    return result
+
+
+# ==========================================
+# 6. GENERATE EMBEDDINGS
 # ==========================================
 
 def create_embedding(text):
@@ -148,7 +173,7 @@ def create_embedding(text):
 
 
 # ==========================================
-# 6. INGEST DOCUMENTS
+# 7. INGEST DOCUMENTS
 # ==========================================
 
 def ingest_document(collection, document_info):
@@ -174,6 +199,10 @@ def ingest_document(collection, document_info):
     all_embeddings = []
     all_metadatas = []
 
+    # End of the previous page, so a sentence that runs across a page
+    # break shows up in both chunks.
+    previous_page_tail = ""
+
     for page_number, page in enumerate(reader.pages, start=1):
 
         extracted_text = page.extract_text() or ""
@@ -183,6 +212,9 @@ def ingest_document(collection, document_info):
             continue
 
         chunks = split_into_chunks(cleaned_text)
+        chunks = add_overlap(chunks, previous_page_tail)
+
+        previous_page_tail = tail_of(cleaned_text)
 
         for chunk_index, chunk in enumerate(chunks, start=1):
 
@@ -231,7 +263,7 @@ def ingest_document(collection, document_info):
 
 
 # ==========================================
-# 7. MAIN FUNCTION
+# 8. MAIN FUNCTION
 # ==========================================
 
 def main():
