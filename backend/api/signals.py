@@ -15,10 +15,7 @@ def create_or_update_user_profile(sender, instance, created, **kwargs):
 
     username = (instance.username or "").strip()
 
-    email = (
-        instance.email.strip()
-        if instance.email else None
-    )
+    email = instance.email.strip() if instance.email else None
 
     if email == "":
         email = None
@@ -37,17 +34,22 @@ def create_or_update_user_profile(sender, instance, created, **kwargs):
         defaults={
             "id_number": id_number,
             "email": email,
+            "first_name": instance.first_name,
+            "last_name": instance.last_name,
         },
     )
 
     if not profile_created:
-
         profile.id_number = id_number
         profile.email = email
+        profile.first_name = instance.first_name
+        profile.last_name = instance.last_name
 
         profile.save(
             update_fields=[
                 "id_number",
                 "email",
+                "first_name",
+                "last_name",
             ]
         )
