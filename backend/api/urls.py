@@ -3,6 +3,7 @@ from . import views, views_otp
 from .views import NotificationListView
 from .views import update_full_process
 from .permission_views import permission_defaults, account_permissions
+from .chatbot_views import chatbot_ask
 
 urlpatterns = [
 
@@ -78,4 +79,7 @@ urlpatterns = [
     path("permissions/defaults/", permission_defaults, name="permission_defaults"), 
     # path("permissions/defaults/", permission_defaults),
     path("accounts/<uuid:user_id>/permissions/", account_permissions),
+
+    #CHATBOT
+    path('chatbot/ask/', chatbot_ask, name='chatbot_ask'),
 ]
