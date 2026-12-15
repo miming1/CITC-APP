@@ -1,11 +1,11 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import {
-    Linking,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
-    useColorScheme,
+  Linking,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useColorScheme,
 } from "react-native";
 
 import { Colors } from "../../constants/theme";
@@ -197,13 +197,13 @@ const styles = StyleSheet.create({
     flexDirection:"row",
     alignItems:"flex-start",
 
-    marginBottom:22,
+    marginBottom:10,
   },
 
 
   checkbox:{
-    width:24,
-    height:24,
+    width:20,
+    height:20,
 
     borderRadius:6,
     borderWidth:2,
@@ -211,21 +211,21 @@ const styles = StyleSheet.create({
     alignItems:"center",
     justifyContent:"center",
 
-    marginTop:5,
-    marginRight:12,
+    marginTop:4,
+    marginRight:10,
   },
 
 
   badge:{
-    width:34,
-    height:34,
+    width:28,
+    height:28,
 
-    borderRadius:17,
+    borderRadius:14,
 
     alignItems:"center",
     justifyContent:"center",
 
-    marginRight:14,
+    marginRight:10,
     marginLeft:0,
   },
 
@@ -233,31 +233,31 @@ const styles = StyleSheet.create({
   badgeText:{
     color:"#FFFFFF",
     fontWeight:"700",
-    fontSize:14,
+    fontSize:13,
   },
 
 
   content:{
     flex:1,
 
-    paddingTop:2,
+    paddingTop:3,
   },
 
 
   title:{
-    fontSize:15,
-    fontWeight:"700",
+    fontSize:14,
+    fontWeight:"600",
 
-    lineHeight:21,
+    lineHeight:20,
   },
 
 
   sub:{
-    fontSize:13,
+    fontSize:12,
 
-    lineHeight:18,
+    lineHeight:16,
 
-    marginTop:5,
+    marginTop:2,
   },
 
 
@@ -265,12 +265,12 @@ const styles = StyleSheet.create({
     flexDirection:"row",
     alignItems:"center",
 
-    marginTop:8,
+    marginTop:4,
   },
 
 
   link:{
-    fontSize:13,
+    fontSize:12,
 
     fontWeight:"600",
 

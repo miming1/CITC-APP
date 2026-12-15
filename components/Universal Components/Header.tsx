@@ -72,7 +72,7 @@ const RETURNING_GREETINGS = [
 ];
 
 const DESKTOP_BREAKPOINT = 1024;
-const HEADER_MAX_WIDTH = 1200;
+const HEADER_MAX_WIDTH = 1280;
 
 export default function Header({
   title,
@@ -402,13 +402,14 @@ export default function Header({
   );
 }
 
-const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: string) =>
-  StyleSheet.create({
+const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: string) => {
+  const hoverBg = isDark ? "rgba(255,255,255,0.07)" : "rgba(18,23,95,0.06)";
+
+  return StyleSheet.create({
     bar: {
       backgroundColor: theme.background,
       borderBottomWidth: 1,
       borderBottomColor: theme.border,
-      paddingHorizontal: 16,
       zIndex: 10,
     },
     inner: {
@@ -416,6 +417,7 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: strin
       width: "100%",
       maxWidth: HEADER_MAX_WIDTH,
       alignSelf: "center",
+      paddingHorizontal: 16,
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
@@ -428,17 +430,8 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: strin
       flexGrow: 1,
       minWidth: 0,
     },
-    logo: {
-      width: 38,
-      height: 38,
-      borderRadius: 10,
-    },
-    title: {
-      flexShrink: 1,
-      color: theme.text,
-      fontSize: 18,
-      fontWeight: "700",
-    },
+    logo: { width: 38, height: 38, borderRadius: 10 },
+    title: { flexShrink: 1, color: theme.text, fontSize: 18, fontWeight: "700" },
 
     nav: { flexDirection: "row", alignItems: "center", gap: 4 },
     navItem: {
@@ -448,24 +441,21 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: strin
       borderBottomWidth: 3,
       borderBottomColor: "transparent",
     },
-    navItemHover: { backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(18,23,95,0.04)" },
+    navItemHover: { backgroundColor: hoverBg },
     navItemActive: { borderBottomColor: accent },
     navText: { fontSize: 14, fontWeight: "600", color: theme.icon },
     navTextActive: { color: theme.text, fontWeight: "700" },
 
-    right: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 },
+    right: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
     iconBtn: {
       width: 40,
       height: 40,
-      borderRadius: 12,
+      borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: "transparent",
     },
-    iconBtnHover: { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#F1F5F9" },
-    iconBtnOpen: { borderColor: accent },
+    iconBtnHover: { backgroundColor: hoverBg },
+    iconBtnOpen: { backgroundColor: hoverBg },
     dot: {
       position: "absolute",
       top: 8,
@@ -502,7 +492,7 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: strin
       paddingHorizontal: 16,
       paddingVertical: 13,
     },
-    menuItemHover: { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#F1F5F9" },
+    menuItemHover: { backgroundColor: hoverBg },
     menuTextWrap: { flex: 1 },
     menuText: { fontSize: 15, fontWeight: "600", color: theme.text },
     menuDesc: { fontSize: 11, color: theme.icon, marginTop: 2 },
@@ -516,3 +506,4 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, accent: strin
     },
     logoutText: { fontSize: 15, fontWeight: "700", color: "#DC2626" },
   });
+};

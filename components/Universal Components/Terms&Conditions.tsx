@@ -11,7 +11,6 @@ import {
   View,
 } from "react-native";
 
-import { Colors, Fonts } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 
 const { height: SCREEN_H } = Dimensions.get("window");
@@ -21,329 +20,244 @@ interface Props {
   onClose: () => void;
 }
 
-export default function TermsModal({
-  visible,
-  onClose,
-}: Props) {
+const GOLD = "#EBA937";
+const NAVY_DEEP = "#0D1354";
 
-  const colorScheme = useColorScheme() ?? "light";
-  const colors = Colors[colorScheme] ?? Colors.light;
-  
+const PALETTE = {
+  light: {
+    card: "#FFFFFF",
+    border: "#E2E8F0",
+    text: NAVY_DEEP,
+    body: "#4A5170",
+    divider: "#E2E8F0",
+    iconBg: "#FFF4DC",
+    overlay: "rgba(13,19,84,0.55)",
+  },
+  dark: {
+    card: "#121536",
+    border: "rgba(255,255,255,0.14)",
+    text: "#FFFFFF",
+    body: "#B8BCD9",
+    divider: "rgba(255,255,255,0.12)",
+    iconBg: "rgba(235,169,55,0.16)",
+    overlay: "rgba(0,0,0,0.6)",
+  },
+};
 
+const TERMS = [
+  {
+    title: "Section 1. Acceptance of Terms",
+    body:
+      "These Terms and Conditions govern the access to and use of the College of Information Technology and Computing Academic Procedure Portal (CITC-APP). By creating an account or using the Application, the User acknowledges having read, understood, and agreed to be bound by these Terms. A User who does not agree to these Terms shall refrain from using the Application.",
+  },
+  {
+    title: "Section 2. Eligibility and Authorized Use",
+    body:
+      "The Application is intended exclusively for students, faculty members, and authorized personnel of the College of Information Technology and Computing, University of Science and Technology of Southern Philippines – Cagayan de Oro (USTP-CDO). Use of the Application is limited to the viewing of academic procedures and the tracking of document submissions.",
+  },
+  {
+    title: "Section 3. Account Responsibility",
+    body:
+      "The User is responsible for maintaining the confidentiality of his or her account credentials and for all activities conducted under the account. Any unauthorized access or suspected breach of security shall be reported immediately to the CITC administration. Credentials shall not be shared with any other person.",
+  },
+  {
+    title: "Section 4. Data Privacy",
+    body:
+      "The Application collects and processes personal information, including the User’s student identification number, name, program, year level, and email address, solely for authentication, communication, and the administration of academic procedures. All personal data is processed in accordance with Republic Act No. 10173, otherwise known as the Data Privacy Act of 2012, its Implementing Rules and Regulations, and the issuances of the National Privacy Commission.",
+  },
+  {
+    title: "Section 5. Rights of the Data Subject",
+    body:
+      "In accordance with the Data Privacy Act of 2012, the User, as a data subject, has the right to be informed, to access, to object, to rectify or correct inaccurate personal data, to request the erasure or blocking of data under the conditions provided by law, and to lodge a complaint with the National Privacy Commission. Requests relating to these rights may be directed to the CITC administration office.",
+  },
+  {
+    title: "Section 6. Disclosure of Information",
+    body:
+      "Personal data shall not be disclosed to third parties outside the internal systems of USTP-CDO, except when required by law, regulation, or lawful order of a competent authority, or when necessary to carry out the academic procedures requested by the User.",
+  },
+  {
+    title: "Section 7. Acceptable Use",
+    body:
+      "The User shall not attempt to gain unauthorized access to any account, system, or data; interfere with the normal operation of the Application; submit false or misleading information; or use the Application for any purpose that is unlawful or contrary to university policy.",
+  },
+  {
+    title: "Section 8. Document Submissions",
+    body:
+      "The User is solely responsible for the accuracy, completeness, and authenticity of all information and documents submitted through the Application. The submission of falsified or misleading documents may subject the User to disciplinary action in accordance with the USTP-CDO Student Handbook and applicable regulations.",
+  },
+  {
+    title: "Section 9. Limitation of Liability",
+    body:
+      "While reasonable efforts are made to ensure that the information in the Application is accurate and current, official requirements remain subject to confirmation by the concerned university office. To the extent permitted by law, CITC and USTP-CDO shall not be liable for any loss arising from the User’s failure to safeguard account credentials or from reliance on information without verification from the proper office.",
+  },
+  {
+    title: "Section 10. Amendments",
+    body:
+      "CITC reserves the right to amend these Terms at any time. Continued use of the Application after any amendment constitutes acceptance of the revised Terms.",
+  },
+  {
+    title: "Section 11. Contact Information",
+    body:
+      "Inquiries regarding these Terms and the processing of personal data may be addressed to the CITC administration office, USTP-CDO.",
+  },
+];
+
+const hideScrollbar =
+  Platform.OS === "web"
+    ? ({ scrollbarWidth: "none", msOverflowStyle: "none" } as any)
+    : {};
+
+export default function TermsModal({ visible, onClose }: Props) {
+  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  const c = PALETTE[scheme];
+  const s = createStyles(c);
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-
-      <Pressable
-        style={styles.overlay}
-        onPress={onClose}
-      >
-
-        <Pressable
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-            },
-          ]}
-          onPress={() => {}}
-        >
-
-
-          {/* HEADER */}
-
-          <View style={styles.header}>
-
-            <View
-              style={[
-                styles.iconContainer,
-                {
-                  backgroundColor:
-                    colorScheme === "dark"
-                      ? "#EBA937"
-                      : "#fcb843",
-                },
-              ]}
-            >
-
-              <MaterialIcons
-                name="description"
-                size={28}
-                color={colors.tint}
-              />
-
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={s.overlay} onPress={onClose}>
+        <Pressable style={s.card} onPress={() => {}}>
+          {/* Header */}
+          <View style={s.header}>
+            <View style={s.iconBox}>
+              <MaterialIcons name="description" size={18} color={GOLD} />
             </View>
 
+            <View style={s.headerText}>
+              <Text style={s.title}>Terms &amp; Conditions</Text>
+              <Text style={s.subtitle}>CITC Academic Procedure Portal</Text>
+            </View>
 
-            <Text
-              style={[
-                styles.title,
-                {
-                  color: colors.text,
-                  fontFamily: Fonts.rounded,
-                },
-              ]}
+            <TouchableOpacity
+              onPress={onClose}
+              style={s.closeBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              Terms & Conditions
-            </Text>
-
+              <MaterialIcons name="close" size={18} color={c.body} />
+            </TouchableOpacity>
           </View>
 
-
-          {/* GOLD DIVIDER */}
-
-          <View
-            style={[
-              styles.divider,
-              {
-                backgroundColor: colors.tint2,
-              },
-            ]}
-          />
-
-
+          <View style={s.divider} />
 
           <ScrollView
-            style={styles.scrollArea}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator
+            style={[s.scrollArea, hideScrollbar]}
+            contentContainerStyle={s.scrollContent}
+            showsVerticalScrollIndicator={false}
             nestedScrollEnabled
           >
-
-            <Text style={[styles.section, {color: colors.text}]}>
-              1. Acceptance of Terms
-            </Text>
-
-            <Text style={[styles.body,{color: colors.icon}]}>
-              By creating an account and using the CITC Academic Procedure Portal (CITC-APP),
-              you agree to be bound by these Terms and Conditions. If you do not agree,
-              please do not use the App.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              2. Use of the App
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              The App is intended solely for students, faculty, and staff of USTP-CDO's
-              College of Information Technology and Computing (CITC). You agree to use the
-              App only for its intended purpose: tracking and managing academic procedures
-              and document submissions.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              3. Account Responsibility
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              You are responsible for maintaining the confidentiality of your account
-              credentials. Notify the CITC administration immediately of any unauthorized
-              use.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              4. Privacy & Data
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              Your personal information is collected solely for authentication and
-              communication purposes within USTP-CDO internal systems.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              5. Document Submissions
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              You are responsible for the accuracy of all submitted documents and
-              information.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              6. Modifications
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              CITC reserves the right to modify these Terms at any time.
-            </Text>
-
-
-
-            <Text style={[styles.section,{color:colors.text}]}>
-              7. Contact
-            </Text>
-
-            <Text style={[styles.body,{color:colors.icon}]}>
-              For questions regarding these Terms, please contact the CITC administration
-              office.
-            </Text>
-
-
-            <View style={{height:8}} />
-
+            {TERMS.map((item) => (
+              <View key={item.title}>
+                <Text style={s.section}>{item.title}</Text>
+                <Text style={s.body}>{item.body}</Text>
+              </View>
+            ))}
           </ScrollView>
 
-
-
-          <TouchableOpacity
-            style={[
-              styles.button,
-              {
-                backgroundColor: colors.tint,
-              },
-            ]}
-            onPress={onClose}
-          >
-
-            <Text style={styles.buttonText}>
-              I Understand
-            </Text>
-
+          <TouchableOpacity style={s.button} onPress={onClose} activeOpacity={0.88}>
+            <Text style={s.buttonText}>I Understand</Text>
           </TouchableOpacity>
-
-
         </Pressable>
-
       </Pressable>
-
     </Modal>
   );
 }
 
-
-const styles = StyleSheet.create({
-
-  overlay:{
-    flex:1,
-    backgroundColor:"rgba(20,26,115,0.35)",
-    justifyContent:"center",
-    alignItems:"center",
-    padding:24,
-  },
-
-
-  card:{
-    width:"100%",
-    maxWidth:520,
-
-    borderRadius:24,
-    borderWidth:1,
-
-    padding:24,
-
-    maxHeight:
-      Platform.OS === "web"
-        ? "85%" as any
-        : SCREEN_H * 0.8,
-
-    elevation:10,
-
-    shadowColor:"#000",
-    shadowOpacity:0.15,
-    shadowRadius:20,
-    shadowOffset:{
-      width:0,
-      height:8,
+const createStyles = (c: typeof PALETTE.light) =>
+  StyleSheet.create({
+    overlay: {
+      flex: 1,
+      backgroundColor: c.overlay,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 20,
     },
-  },
+    card: {
+      width: "100%",
+      maxWidth: 440,
+      maxHeight: Platform.OS === "web" ? ("80%" as any) : SCREEN_H * 0.78,
+      backgroundColor: c.card,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 18,
+      elevation: 10,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.22,
+      shadowRadius: 18,
+    },
 
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    iconBox: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      backgroundColor: c.iconBg,
+      alignItems: "center",
+      justifyContent: "center",
+      marginRight: 10,
+    },
+    headerText: { flex: 1 },
+    title: {
+      fontSize: 15,
+      fontWeight: "800",
+      color: c.text,
+    },
+    subtitle: {
+      fontSize: 11,
+      color: c.body,
+      marginTop: 1,
+    },
+    closeBtn: {
+      width: 26,
+      height: 26,
+      alignItems: "center",
+      justifyContent: "center",
+    },
 
-  header:{
-    alignItems:"center",
-    marginBottom:18,
-  },
+    divider: {
+      height: 1,
+      backgroundColor: c.divider,
+      marginTop: 12,
+      marginBottom: 4,
+    },
 
+    scrollArea: {
+      flexGrow: 0,
+      flexShrink: 1,
+      maxHeight: SCREEN_H * 0.5,
+    },
+    scrollContent: {
+      paddingVertical: 4,
+    },
 
-  iconContainer:{
-    width:56,
-    height:56,
+    section: {
+      fontSize: 12.5,
+      fontWeight: "700",
+      color: c.text,
+      marginTop: 12,
+      marginBottom: 3,
+    },
+    body: {
+      fontSize: 11.5,
+      lineHeight: 17,
+      color: c.body,
+      textAlign: "justify",
+    },
 
-    borderRadius:18,
-
-    alignItems:"center",
-    justifyContent:"center",
-
-    marginBottom:12,
-  },
-
-
-  title:{
-    fontSize:22,
-    fontWeight:"700",
-    textAlign:"center",
-  },
-
-
-  divider:{
-    height:3,
-    borderRadius:10,
-
-    width:60,
-
-    alignSelf:"center",
-
-    marginBottom:18,
-  },
-
-
-  scrollArea:{
-    maxHeight:SCREEN_H * 0.5,
-  },
-
-
-  scrollContent:{
-    paddingBottom:8,
-  },
-
-
-  section:{
-    fontSize:15,
-    fontWeight:"700",
-
-    marginTop:14,
-    marginBottom:5,
-  },
-
-
-  body:{
-    fontSize:13,
-    lineHeight:20,
-  },
-
-
-  button:{
-    borderRadius:14,
-
-    paddingVertical:13,
-    paddingHorizontal:32,
-
-    alignItems:"center",
-
-    marginTop:18,
-  },
-
-
-  buttonText:{
-    color:"#FFFFFF",
-
-    fontSize:15,
-    fontWeight:"700",
-  },
-
-});
+    button: {
+      backgroundColor: GOLD,
+      borderRadius: 10,
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 14,
+    },
+    buttonText: {
+      color: NAVY_DEEP,
+      fontSize: 13,
+      fontWeight: "800",
+    },
+  });

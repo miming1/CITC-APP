@@ -285,6 +285,26 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showManualModal, setShowManualModal] = useState(false);
+  const [firstName, setFirstName] = useState("");
+
+  // Name for the greeting. Same endpoint and placeholder check as the Header.
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await getToken();
+        const res = await fetch(ENDPOINTS.me, {
+          headers: { Authorization: `Token ${token}` },
+        });
+        if (!res.ok) return;
+
+        const data = await res.json();
+        const first = String(data.first_name ?? "").trim();
+        if (!first.startsWith("(no first")) setFirstName(first.split(" ")[0]);
+      } catch (error) {
+        console.log("Profile fetch error:", error);
+      }
+    })();
+  }, []);
 
   async function safeFetch(res: Response) {
     const text = await res.text();
@@ -352,12 +372,16 @@ export default function AdminDashboard() {
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={Colors.light.tint} style={{ marginTop: 120 }} />
         <Text style={{ textAlign: "center", marginTop: 12, color: colors.text }}>
-          Loading dashboard...
+          Loading Dashboard
         </Text>
       </SafeAreaView>
     );
   }
 
+
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   // ---- reusable blocks (same components/props as before) ----
   const proceduresBlock = (
@@ -427,11 +451,23 @@ export default function AdminDashboard() {
         showsVerticalScrollIndicator={true}
       >
         <View style={styles.pageContainer}>
-          {/* SEARCH */}
+          {/* HERO: greeting first, search box right under it */}
+          <View style={styles.intro}>
+            <Text style={[styles.introTitle, { color: colors.text }]}>
+              {firstName ? `${timeGreeting}, ${firstName}!` : `${timeGreeting}!`}
+            </Text>
+            <Text style={[styles.introSub, { color: colors.icon }]}>
+              {canScan(role)
+                ? "Search for a procedure or an answer, or scan a document below."
+                : "Search for a procedure or an answer, or check the overview below."}
+            </Text>
+          </View>
+
           <View style={styles.searchWrap}>
             <SearchBar
-              placeholder="Search..."
+              placeholder="Search Procedures or FAQs"
               onSearch={(query) =>
+                query.trim() &&
                 router.push({
                   pathname: "/SearchResults",
                   params: { query, admin: "true" },
@@ -642,7 +678,22 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
 
-  searchWrap: { paddingHorizontal: 16 },
+  intro: {
+    paddingHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 16,
+    alignItems: "center",
+  },
+  introTitle: { fontSize: 22, fontWeight: "800", textAlign: "center" },
+  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4, textAlign: "center" },
+  searchWrap: {
+    width: "100%",
+    maxWidth: 672, // 640 bar + 16 padding each side
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    // Keeps the suggestion dropdown above the content below it.
+    zIndex: 20,
+  },
 
   tileRow: {
     flexDirection: "row",
