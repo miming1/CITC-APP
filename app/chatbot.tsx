@@ -228,7 +228,6 @@ async function handleSend() {
             onChangeText={setInput}
             onSubmitEditing={handleSend}
             returnKeyType="send"
-            multiline
           />
 
 <TouchableOpacity
