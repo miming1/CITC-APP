@@ -27,13 +27,6 @@ interface Document {
   document_name: string;
 }
 
-const RECEIVER_OPTIONS = [
-  "Admin Staff 1",
-  "Admin Staff 2",
-  "Department Secretary",
-  "Office Personnel",
-];
-
 const ASSIGNEE_OPTIONS = [
   "Admin Staff 1",
   "Admin Staff 2",
@@ -72,15 +65,12 @@ export default function TrackScreen() {
   const [selectedDocumentId, setSelectedDocumentId] =
     useState<number | null>(null);
 
-  const [receiverSelections, setReceiverSelections] =
-    useState<Record<number, string>>({});
-
   const [assigneeSelections, setAssigneeSelections] =
     useState<Record<number, string>>({});
 
   const [openDropdown, setOpenDropdown] = useState<{
     documentId: number;
-    type: "receiver" | "assignee";
+    type: "assignee";
   } | null>(null);
 
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -140,14 +130,13 @@ export default function TrackScreen() {
       return false;
     }
 
-    // Check if Receiver and Assignee are selected
+    // Check if Intended For is selected
     if (selectedDocumentId !== null) {
-      const receiver = receiverSelections[selectedDocumentId];
       const assignee = assigneeSelections[selectedDocumentId];
 
-      if (!receiver || !assignee) {
+      if (!assignee) {
         setErrors([
-          "Please select both Receiver and Recipient before proceeding.",
+          "Please select an intended recipient before proceeding.",
         ]);
         return false;
       }
@@ -390,7 +379,7 @@ export default function TrackScreen() {
         )}
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          Available Documents
+          Attachments
         </Text>
 
 
@@ -400,7 +389,7 @@ export default function TrackScreen() {
               selectedDocumentId === doc.document_id;
 
             const renderDropdown = (
-              type: "receiver" | "assignee",
+              type: "assignee",
               label: string,
               options: string[],
               selectedValue: string,
@@ -455,10 +444,7 @@ export default function TrackScreen() {
                         },
                       ]}
                     >
-                      {selectedValue ||
-                        (type === "receiver"
-                          ? "Select office personnel"
-                          : "Select intended recipient")}
+                      {selectedValue || "Select intended recipient"}
                     </Text>
 
                     <MaterialIcons
@@ -567,18 +553,6 @@ export default function TrackScreen() {
                       },
                     ]}
                   >
-                    {renderDropdown(
-                      "receiver",
-                      "Received By",
-                      RECEIVER_OPTIONS,
-                      receiverSelections[doc.document_id] || "",
-                      (value) =>
-                        setReceiverSelections((previous) => ({
-                          ...previous,
-                          [doc.document_id]: value,
-                        }))
-                    )}
-
                     {renderDropdown(
                       "assignee",
                       "Intended For",
