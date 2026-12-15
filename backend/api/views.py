@@ -1309,75 +1309,120 @@ def delete_faq(request, pk):
 # REQUESTS
 # =========================
 
-@api_view(['POST'])
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def submit_request(request):
-
     try:
         profile = Users.objects.get(auth_user_id=request.user.id)
     except Users.DoesNotExist:
         return Response({"error": "Profile not found"}, status=404)
 
     procedure_id = request.data.get("procedure")
-    document_id = request.data.get("document")
+    attachments = request.data.get("documents")
 
-    if not procedure_id or not document_id:
+    if not procedure_id or not isinstance(attachments, list) or not attachments:
         return Response(
-            {"error": "Procedure and document are required."},
-            status=400
+            {"error": "Procedure and at least one attachment are required."},
+            status=400,
         )
 
     try:
         procedure = Procedures.objects.get(pk=procedure_id)
-        document = Documents.objects.get(pk=document_id)
-    except (Procedures.DoesNotExist, Documents.DoesNotExist):
-        return Response(
-            {"error": "Invalid procedure or document."},
-            status=400
+    except Procedures.DoesNotExist:
+        return Response({"error": "Invalid procedure."}, status=400)
+
+    # Validate every attachment before creating the request.
+    validated_attachments = []
+    seen_document_ids = set()
+
+    for item in attachments:
+        if not isinstance(item, dict):
+            return Response({"error": "Invalid attachment format."}, status=400)
+
+        document_id = item.get("document")
+        quantity = item.get("quantity", 1)
+
+        try:
+            document_id = int(document_id)
+            quantity = int(quantity)
+        except (TypeError, ValueError):
+            return Response(
+                {"error": "Document IDs and quantities must be valid numbers."},
+                status=400,
+            )
+
+        if quantity < 1:
+            return Response(
+                {"error": "Attachment quantity must be at least 1."},
+                status=400,
+            )
+
+        if document_id in seen_document_ids:
+            return Response(
+                {"error": "Each attachment type should appear only once. Use quantity instead."},
+                status=400,
+            )
+
+        document = Documents.objects.filter(pk=document_id).first()
+
+        if not document:
+            return Response(
+                {"error": f"Invalid document ID: {document_id}."},
+                status=400,
+            )
+
+        if not ProcedureDocuments.objects.filter(
+            procedure=procedure,
+            document=document,
+        ).exists():
+            return Response(
+                {"error": f"{document.document_name} is not available for this procedure."},
+                status=400,
+            )
+
+        seen_document_ids.add(document_id)
+        validated_attachments.append((document, quantity))
+
+    now = timezone.now()
+    reference_code = f"REQ-{uuid.uuid4().hex[:12].upper()}"
+
+    with transaction.atomic():
+        new_request = Requests.objects.create(
+            user=profile,
+            procedure=procedure,
+            reference_code=reference_code,
+            status="Pending",
+            created_at=now,
         )
 
-    # Create request
-    new_request = Requests.objects.create(
-        user=profile,
-        procedure=procedure,
-        created_at=timezone.now(),
-    )
+        created_attachments = []
 
-    # Find the latest tracking number for this document
-    last_request = (
-        RequestDocuments.objects
-        .filter(document=document)
-        .order_by("-tracking_number")
-        .first()
-    )
+        for document, quantity in validated_attachments:
+            request_document = RequestDocuments.objects.create(
+                request=new_request,
+                document=document,
+                document_name_snapshot=document.document_name,
+                quantity=quantity,
+                status="Pending",
+                updated_at=now,
+            )
 
-    if last_request and last_request.tracking_number:
-        next_tracking_number = last_request.tracking_number + 1
-    else:
-        next_tracking_number = 1
-
-    # Format the reference code
-    reference_code = f"{document.document_id:04d}-{next_tracking_number:08d}"
-
-    # Create request document
-    request_document = RequestDocuments.objects.create(
-        request=new_request,
-        document=document,
-        tracking_number=next_tracking_number,
-        reference_code=reference_code,
-        status="Pending",
-        updated_at=timezone.now(),
-    )
+            created_attachments.append({
+                "document_id": document.document_id,
+                "document_name": document.document_name,
+                "quantity": quantity,
+            })
 
     return Response(
-    {
-        "request_id": new_request.request_id,
-        "reference_code": reference_code,
-        "tracking_number": next_tracking_number,
-        "status": request_document.status,
-    },
-    status=201,
-)
+        {
+            "request_id": new_request.request_id,
+            "reference_code": new_request.reference_code,
+            "status": new_request.status,
+            "attachments": created_attachments,
+        },
+        status=201,
+    )
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])

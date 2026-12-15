@@ -175,49 +175,74 @@ class FAQSerializer(serializers.ModelSerializer):
 # REQUEST SYSTEM
 # =========================
 
+class RequestDocumentSerializer(serializers.ModelSerializer):
+    document_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RequestDocuments
+        fields = [
+            "req_doc_id",
+            "request",
+            "document",
+            "document_name",
+            "document_name_snapshot",
+            "quantity",
+            "tracking_number",
+            "reference_code",
+            "status",
+            "updated_by",
+            "updated_by_id_snapshot",
+            "updated_at",
+            "remarks",
+        ]
+
+    def get_document_name(self, obj):
+        if obj.document:
+            return obj.document.document_name
+        return obj.document_name_snapshot
+
+
 class RequestSerializer(serializers.ModelSerializer):
+    attachments = RequestDocumentSerializer(
+        source="requestdocuments_set",
+        many=True,
+        read_only=True,
+    )
 
     class Meta:
         model = Requests
-        fields = '__all__'
+        fields = "__all__"
+
 
 class ActiveRequestSerializer(serializers.ModelSerializer):
     procedure_name = serializers.CharField(
         source="procedure.procedure_name",
         read_only=True,
     )
-
     office_name = serializers.SerializerMethodField()
-
-    student_name = serializers.SerializerMethodField(
-    source="user.student_name",
-    read_only=True,
-    )
-
+    student_name = serializers.SerializerMethodField()
     id_number = serializers.CharField(
-    source="user.id_number",
-    read_only=True,
+        source="user.id_number",
+        read_only=True,
     )
-
     program = serializers.CharField(
-    source="user.program",
-    read_only=True,
+        source="user.program",
+        read_only=True,
     )
-
     year_level = serializers.IntegerField(
-    source="user.year_level",
-    read_only=True,
+        source="user.year_level",
+        read_only=True,
     )
-
     email = serializers.EmailField(
-    source="user.email",
-    read_only=True,
+        source="user.email",
+        read_only=True,
     )
-
+    attachments = RequestDocumentSerializer(
+        source="requestdocuments_set",
+        many=True,
+        read_only=True,
+    )
     document_name = serializers.SerializerMethodField()
-    reference_code = serializers.SerializerMethodField()
-    status = serializers.SerializerMethodField()
-    remarks = serializers.SerializerMethodField()
     days_remaining = serializers.SerializerMethodField()
 
     class Meta:
@@ -226,13 +251,12 @@ class ActiveRequestSerializer(serializers.ModelSerializer):
             "request_id",
             "procedure_name",
             "office_name",
-
             "student_name",
             "id_number",
             "program",
             "year_level",
             "email",
-
+            "attachments",
             "document_name",
             "reference_code",
             "status",
@@ -241,63 +265,10 @@ class ActiveRequestSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    def get_request_document(self, obj):
-        return (
-            RequestDocuments.objects
-            .filter(request=obj)
-            .select_related("document")
-            .first()
-        )
-
-    def get_document_name(self,obj):
-        req_doc = self.get_request_document(obj)
-        if not req_doc or not req_doc.document:
-            return None
-        return req_doc.document.document_name
-
-    def get_reference_code(self, obj):
-        req_doc = self.get_request_document(obj)
-        return req_doc.reference_code if req_doc else None
-
-    def get_status(self, obj):
-        req_doc = self.get_request_document(obj)
-        return req_doc.status if req_doc else None
-
-    def get_remarks(self, obj):
-        req_doc = self.get_request_document(obj)
-        return req_doc.remarks if req_doc else None
-        fields = [
-            'request_id',
-            'user',
-            'procedure',
-            'user_id_number_snapshot',
-            'procedure_name_snapshot',
-            'created_at'
-        ]
-    def get_days_remaining(self, obj):
-        req_doc = self.get_request_document(obj)
-
-        if not req_doc:
-            return None
-
-        if req_doc.status != "Rejected":
-            return None
-
-        if not req_doc.rejected_at:
-            return None
-
-        expiry_date = req_doc.rejected_at + timedelta(days=7)
-
-        remaining = (expiry_date - timezone.now()).days
-
-        return max(remaining, 0)
-
-    
     def get_student_name(self, obj):
-        u = obj.user
-        if not u:
+        if not obj.user:
             return None
-        return f"{u.first_name} {u.last_name}".strip()
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
 
     def get_office_name(self, obj):
         office_proc = (
@@ -306,24 +277,30 @@ class ActiveRequestSerializer(serializers.ModelSerializer):
             .filter(procedure=obj.procedure)
             .first()
         )
-
         return office_proc.office.office_name if office_proc else None
 
+    def get_document_name(self, obj):
+        names = []
+        for attachment in obj.requestdocuments_set.all():
+            if attachment.document:
+                names.append(attachment.document.document_name)
+            elif attachment.document_name_snapshot:
+                names.append(attachment.document_name_snapshot)
+        return ", ".join(names) if names else None
 
-class RequestDocumentSerializer(serializers.ModelSerializer):
+    def get_days_remaining(self, obj):
+        if obj.status.lower() != "rejected":
+            return None
 
-    class Meta:
-        model = RequestDocuments
-        fields = [
-            'req_doc_id',
-            'request',
-            'document',
-            'document_name_snapshot',
-            'tracking_number',
-            'reference_code',
-            'status',
-            'updated_by',
-            'updated_by_id_snapshot',
-            'updated_at',
-            'remarks'
+        rejected_dates = [
+            item.rejected_at
+            for item in obj.requestdocuments_set.all()
+            if item.rejected_at
         ]
+
+        if not rejected_dates:
+            return None
+
+        expiry_date = max(rejected_dates) + timedelta(days=7)
+        remaining = (expiry_date - timezone.now()).days
+        return max(remaining, 0)
