@@ -175,7 +175,7 @@ export default function FAQScreen() {
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
           {/* SEARCH */}
           <SearchBar
-            placeholder={categoryId ? "Search questions in this topic..." : "Search FAQ Topics"}
+            placeholder={categoryId ? "Search questions in this topic" : "Search FAQ Topics"}
             onChangeText={setSearch}
           />
 
