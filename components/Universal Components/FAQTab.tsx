@@ -1,3 +1,4 @@
+import { MaterialIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -7,6 +8,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useColorScheme,
   useWindowDimensions,
 } from "react-native";
 
@@ -42,6 +44,23 @@ export default function FAQTab({
 
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
+  const accent = colors.tint2 ?? colors.tint;
+  const colorScheme = useColorScheme() ?? "light";
+  const [focusedField, setFocusedField] = useState<string | null>(null);
+  const fieldColors: any = {
+    color: colors.text,
+    borderColor: colors.border,
+    backgroundColor: colorScheme === "dark" ? "#1E293B" : "#F8FAFC",
+    outlineStyle: "none",
+  };
+  const fs = (id: string) => [
+    fieldColors,
+    focusedField === id && { borderColor: accent },
+  ];
+  const fp = (id: string) => ({
+    onFocus: () => setFocusedField(id),
+    onBlur: () => setFocusedField((cur) => (cur === id ? null : cur)),
+  });
 
   const handleEdit = (faqId: number) => {
     setEditingFAQId(faqId);
@@ -133,27 +152,17 @@ export default function FAQTab({
 
           return (
             <View key={faq.faq_id} style={styles.faqWrapper}>
-              {/* ACTIONS */}
-              {isAdmin && !isEditing && (
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setEditingFAQId(faq.faq_id);
-                      setEditingFAQ({ ...faq });
-                    }}
-                  >
-                    <Text style={{ color: colors.tint }}>Edit</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity onPress={() => onRequestDelete(faq)}>
-                    <Text style={{ color: "red" }}>Delete</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
+              <View style={styles.faqContent}>
               {/* EDIT MODE */}
               {isEditing ? (
-                <View style={styles.editCard}>
+                <View
+                  style={[
+                    styles.editCard,
+                    { borderColor: colors.border, backgroundColor: "transparent" },
+                  ]}
+                >
+                  <Text style={[styles.fieldLabel, { color: accent }]}>QUESTION</Text>
+
                   <TextInput
                     value={editingFAQ?.question ?? ""}
                     onChangeText={(text) => {
@@ -165,14 +174,11 @@ export default function FAQTab({
                     multiline
                     placeholder="Question"
                     placeholderTextColor={colors.icon}
-                    style={[
-                      styles.input,
-                      {
-                        color: colors.text,
-                        borderColor: colors.border,
-                      },
-                    ]}
+                    {...fp("q")}
+                    style={[styles.input, fs("q")]}
                   />
+
+                  <Text style={[styles.fieldLabel, { color: accent }]}>ANSWER</Text>
 
                   <TextInput
                     value={editingFAQ?.answer ?? ""}
@@ -185,38 +191,37 @@ export default function FAQTab({
                     multiline
                     placeholder="Answer"
                     placeholderTextColor={colors.icon}
-                    style={[
-                      styles.textArea,
-                      {
-                        color: colors.text,
-                        borderColor: colors.border,
-                      },
-                    ]}
+                    {...fp("a")}
+                    style={[styles.textArea, fs("a")]}
                   />
 
                   <View style={styles.inlineButtons}>
                     <TouchableOpacity
-                      style={styles.cancelBtn}
+                      style={[styles.cancelBtn, { borderColor: colors.border }]}
                       onPress={handleCancel}
                     >
-                      <Text style={{ color: "white" }}>Cancel</Text>
+                      <MaterialIcons name="close" size={16} color={colors.text} />
+                      <Text style={[styles.btnText, { color: colors.text }]}>Cancel</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                       style={[
                         styles.saveBtn,
-                        { opacity: isSavingFAQ ? 0.7 : 1 },
+                        { backgroundColor: accent, opacity: isSavingFAQ ? 0.7 : 1 },
                       ]}
                       onPress={handleSaveFAQ}
                       disabled={isSavingFAQ}
                     >
                       {isSavingFAQ ? (
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <ActivityIndicator size="small" color="white" />
-                          <Text style={{ color: "white" }}>Saving...</Text>
+                          <ActivityIndicator size="small" color="#111827" />
+                          <Text style={[styles.btnText, { color: "#111827" }]}>Saving...</Text>
                         </View>
                       ) : (
-                        <Text style={{ color: "white" }}>Save</Text>
+                        <>
+                          <MaterialIcons name="check" size={16} color="#111827" />
+                          <Text style={[styles.btnText, { color: "#111827" }]}>Save</Text>
+                        </>
                       )}
                     </TouchableOpacity>
                   </View>
@@ -226,6 +231,31 @@ export default function FAQTab({
                   question={faq.question}
                   answer={faq.answer}
                 />
+              )}
+              </View>
+
+              {/* ACTIONS */}
+              {isAdmin && !isEditing && (
+                <View style={[styles.actionRow, !isDesktop && { flexDirection: "column", gap: 6 }]}>
+                  <TouchableOpacity
+                    style={[styles.pill, { borderColor: accent }]}
+                    onPress={() => {
+                      setEditingFAQId(faq.faq_id);
+                      setEditingFAQ({ ...faq });
+                    }}
+                  >
+                    <MaterialIcons name="edit" size={14} color={accent} />
+                    <Text style={[styles.actionText, { color: accent }]}>Edit</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.pill, { borderColor: "#DC2626" }]}
+                    onPress={() => onRequestDelete(faq)}
+                  >
+                    <MaterialIcons name="delete-outline" size={14} color="#DC2626" />
+                    <Text style={[styles.actionText, { color: "#DC2626" }]}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           );
@@ -259,38 +289,80 @@ const styles = StyleSheet.create({
   },
 
   sectionTitle: {
-    marginTop: 30,
-    marginBottom: 14,
+    marginTop: 16,
+    marginBottom: 10,
     fontSize: 18,
     fontWeight: "700",
   },
 
   faqWrapper: {
-    marginBottom: 20,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 0,
+  },
+
+  faqContent: {
+    flex: 1,
+  },
+
+  actionText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
 
   actionRow: {
     flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 20,
-    marginBottom: 6,
+    gap: 8,
+    marginLeft: 12,
+    paddingTop: 7,
+  },
+
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
+
+  fieldLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    marginTop: 2,
+  },
+
+  btnText: {
+    fontSize: 13,
+    fontWeight: "700",
   },
 
   editCard: {
-    gap: 8,
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
   },
 
   input: {
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    fontSize: 13.5,
+    minHeight: 34,
   },
 
   textArea: {
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
-    minHeight: 90,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    fontSize: 13.5,
+    minHeight: 56,
     textAlignVertical: "top",
   },
 
@@ -298,18 +370,25 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: 10,
-    marginTop: 10,
+    marginTop: 6,
   },
 
   saveBtn: {
-    backgroundColor: "#2563EB",
-    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 16,
     borderRadius: 8,
   },
 
   cancelBtn: {
-    backgroundColor: "#6B7280",
-    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
     borderRadius: 8,
   },
 

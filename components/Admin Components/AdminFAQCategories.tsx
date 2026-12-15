@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -84,6 +85,18 @@ export default function AdminQuestionCategories({
   const isDark = colorScheme === "dark";
   const colors = Colors[colorScheme];
 
+  // Full list page (no "See All", no limit) = same look as the student page:
+  // no extra heading, no side padding, grid on wide screens.
+  const isListPage = !onSeeAll && typeof limit !== "number";
+  const { width } = useWindowDimensions();
+  const cols = !isListPage ? 1 : width >= 1200 ? 3 : width >= 768 ? 2 : 1;
+  const cardWidth: any =
+    cols === 1
+      ? "100%"
+      : Platform.OS === "web"
+      ? `calc(${100 / cols}% - ${((cols - 1) * 12) / cols}px)`
+      : `${100 / cols - 1}%`;
+
   const visibleCategories =
     typeof limit === "number" ? categories.slice(0, limit) : categories;
 
@@ -99,10 +112,11 @@ export default function AdminQuestionCategories({
 
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isListPage && styles.containerFlush]}>
 
 
       {/* HEADER */}
+      {!isListPage && (
       <View style={styles.headerBlock}>
         <View style={styles.header}>
 
@@ -133,6 +147,7 @@ export default function AdminQuestionCategories({
           <Text style={[styles.headerSub, { color: subColor }]}>{subtitle}</Text>
         ) : null}
       </View>
+      )}
 
 
 
@@ -165,7 +180,8 @@ export default function AdminQuestionCategories({
 
       ) : (
 
-        visibleCategories.map((category) => (
+        <View style={styles.grid}>
+        {visibleCategories.map((category) => (
 
           <Pressable
             key={category.category_id}
@@ -174,6 +190,7 @@ export default function AdminQuestionCategories({
             accessibilityLabel={`${category.category_name}. ${countLabel(category.faq_count)}`}
             style={(state: any) => [
               styles.card,
+              { width: cardWidth },
               webHover,
               {
                 backgroundColor: state.hovered
@@ -239,7 +256,8 @@ export default function AdminQuestionCategories({
 
           </Pressable>
 
-        ))
+        ))}
+        </View>
 
       )}
 
@@ -262,6 +280,18 @@ const styles = StyleSheet.create({
     marginTop: 26,
     paddingHorizontal: 16,
     marginBottom: 24,
+  },
+
+  containerFlush: {
+    paddingHorizontal: 0,
+    marginTop: 8,
+    marginBottom: 40,
+  },
+
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 12,
   },
 
 
@@ -325,7 +355,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
 
-    padding: 16,
+    padding: 14,
     marginBottom: 12,
 
     overflow: "hidden",
@@ -343,9 +373,9 @@ const styles = StyleSheet.create({
 
 
   iconTile: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 14,

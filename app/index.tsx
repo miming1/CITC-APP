@@ -37,6 +37,10 @@ const GOLD = "#EBA937";
 const WIDE_BREAKPOINT = 900;
 const APP_NAME = "CITC-APP";
 
+// Temporarily hides the "Track a document" feature (UI only for now).
+// Set to true to bring it back. No other changes needed.
+const ENABLE_TRACKING = false;
+
 const PANEL_IMAGE: any = require("../assets/images/login-bg.jpg");
 const LOGO: any = require("../assets/images/citc-logo.png");
 
@@ -594,6 +598,8 @@ export default function LoginScreen() {
   }
 
   function goMode(next: "auth" | "track") {
+    if (!ENABLE_TRACKING && next === "track") return; // tracking is hidden for now
+
     if (next === mode) return;
     setMode(next);
     setMessage(null);
@@ -708,6 +714,8 @@ export default function LoginScreen() {
 
   // Link that flips between the account form and guest tracking
   function renderSwitchLink(target: "auth" | "track", onDark = false) {
+    if (!ENABLE_TRACKING) return null; // tracking is hidden for now
+
     const toTrack = target === "track";
     const baseColor = onDark ? "#FFFFFF" : T.body;
     const strong = onDark ? GOLD : T.linkStrong;
@@ -1080,21 +1088,23 @@ export default function LoginScreen() {
             </FitToHeight>
           </Animated.View>
 
-          {/* Left half: guest tracking */}
-          <Animated.View
-            pointerEvents={mode === "track" ? "auto" : "none"}
-            style={[
-              base.formPanel,
-              { left: 0, width: half, opacity: trackOpacity, backgroundColor: T.pageBg },
-            ]}
-          >
-            <FormPanelDecor T={T} />
-            <FitToHeight>
-              {formBrand}
-              <View style={[s.formCard, { padding: d.cardPad }]}>{renderTrackBlock()}</View>
-              {renderSwitchLink("auth")}
-            </FitToHeight>
-          </Animated.View>
+          {/* Left half: guest tracking (hidden while ENABLE_TRACKING is false) */}
+          {ENABLE_TRACKING && (
+            <Animated.View
+              pointerEvents={mode === "track" ? "auto" : "none"}
+              style={[
+                base.formPanel,
+                { left: 0, width: half, opacity: trackOpacity, backgroundColor: T.pageBg },
+              ]}
+            >
+              <FormPanelDecor T={T} />
+              <FitToHeight>
+                {formBrand}
+                <View style={[s.formCard, { padding: d.cardPad }]}>{renderTrackBlock()}</View>
+                {renderSwitchLink("auth")}
+              </FitToHeight>
+            </Animated.View>
+          )}
 
           {/* Sliding photo + intro panel */}
           <Animated.View
