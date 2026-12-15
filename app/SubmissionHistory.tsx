@@ -114,7 +114,7 @@ export default function SubmissionHistory() {
 
           // 2. Students get their own history; office users get the office's.
           const url = admin
-            ? ENDPOINTS.adminTransactionHistory
+            ? ENDPOINTS.adminTransHistory
             : ENDPOINTS.userSubmissionHistory;
 
           const res = await fetch(url, { headers });

@@ -79,14 +79,19 @@ function titleCase(value?: string | null) {
   return value.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function jsonText(value: unknown) {
-  if (value == null) return "—";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+function formatAuditData(value: Record<string, unknown> | null) {
+  if (!value) return "—";
+
+  return Object.entries(value)
+    .map(([key, item]) => {
+      const label = titleCase(key);
+
+      if (item == null || item === "") return null;
+
+      return `${label}: ${String(item)}`;
+    })
+    .filter(Boolean)
+    .join("\n");
 }
 
 function getDateRange(filter: DateFilter, customDate: string) {
@@ -366,9 +371,9 @@ export default function AdminTransHis() {
                       <Detail label="Category" value={titleCase(entry.category)} color={theme} />
                       <Detail label="Affected record" value={`${entry.object_type} #${entry.object_id || "—"}`} color={theme} />
                       <Detail label="Date and time" value={formatDate(entry.created_at)} color={theme} />
-                      <Detail label="Before" value={jsonText(entry.before_data)} color={theme} />
-                      <Detail label="After" value={jsonText(entry.after_data)} color={theme} />
-                      <Detail label="Additional details" value={jsonText(entry.details)} color={theme} />
+                      <Detail label="Before" value={formatAuditData(entry.before_data)} color={theme} />
+                      <Detail label="After" value={formatAuditData(entry.after_data)} color={theme} />
+                      <Detail label="Additional details" value={formatAuditData(entry.details)} color={theme} />
                     </View>
                   )}
                 </View>

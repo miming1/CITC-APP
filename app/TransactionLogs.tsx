@@ -68,14 +68,42 @@ function titleCase(value?: string | null) {
   return value.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function jsonText(value: unknown) {
+function jsonText(value: unknown): string {
   if (value == null) return "—";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
+
+  // Handle plain text and primitive values
+  if (typeof value !== "object") {
     return String(value);
   }
+
+  // Handle arrays
+  if (Array.isArray(value)) {
+    return value.map((item) => jsonText(item)).join("\n");
+  }
+
+  // Handle JSON objects
+  return Object.entries(value as Record<string, unknown>)
+    .map(([key, item]) => {
+      if (item == null || item === "") return null;
+
+      const label = titleCase(key);
+
+      let formattedValue: string;
+
+      if (typeof item === "boolean") {
+        formattedValue = item ? "Yes" : "No";
+      } else if (Array.isArray(item)) {
+        formattedValue = item.map(String).join(", ");
+      } else if (typeof item === "object") {
+        formattedValue = jsonText(item);
+      } else {
+        formattedValue = String(item);
+      }
+
+      return `${label}: ${formattedValue}`;
+    })
+    .filter((item): item is string => item !== null)
+    .join("\n");
 }
 
 function dateRange(filter: DateFilter, customDate: string) {
