@@ -16,6 +16,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Header from "../components/Universal Components/Header";
 import { Colors } from "../constants/theme";
 
+import { API_BASE_URL } from '../constants/api';
+import { getStoredToken } from '../lib/tokenStore';
+
+import {
+  ActivityIndicator
+} from 'react-native';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Message {
@@ -31,18 +38,6 @@ const SEED_MESSAGES: Message[] = [
   {
     id: '1',
     text: 'Hello! I can help you find information about university processes and requirements. What do you need help with?',
-    sender: 'bot',
-    timestamp: new Date(),
-  },
-  {
-    id: '2',
-    text: 'How do I submit a medical certificate?',
-    sender: 'user',
-    timestamp: new Date(),
-  },
-  {
-    id: '3',
-    text: 'You can submit your medical certificate at the Office of the University Registrar (OUR). Make sure it is signed by a licensed physician and bears the official clinic stamp.',
     sender: 'bot',
     timestamp: new Date(),
   },
@@ -115,35 +110,73 @@ export default function chatbot() {
 
   const [messages, setMessages] = useState<Message[]>(SEED_MESSAGES);
   const [input, setInput] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const listRef = useRef<FlatList>(null);
 
-  // Placeholder send — just echoes a dummy reply
-  function handleSend() {
-    const text = input.trim();
-    if (!text) return;
+// Send question to Django REST API
+async function handleSend() {
+  const text = input.trim();
 
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      text,
-      sender: 'user',
-      timestamp: new Date(),
-    };
+  if (!text || isLoading) return;
 
-    // Placeholder bot reply
+  const userMsg: Message = {
+    id: Date.now().toString(),
+    text,
+    sender: 'user',
+    timestamp: new Date(),
+  };
+
+  setMessages((prev) => [...prev, userMsg]);
+  setInput('');
+  setIsLoading(true);
+
+  try {
+    const token = getStoredToken();
+
+    if (!token) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+
+    const response = await fetch(`${API_BASE_URL}/chatbot/ask/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Token ${token}`,
+      },
+      body: JSON.stringify({ question: text }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Unable to process your question.');
+    }
+
     const botMsg: Message = {
       id: (Date.now() + 1).toString(),
-      text: "I'm still being set up! Check back soon for full AI responses.",
+      text: data.answer,
       sender: 'bot',
       timestamp: new Date(),
     };
 
-    setMessages((prev) => [...prev, userMsg, botMsg]);
-    setInput('');
+    setMessages((prev) => [...prev, botMsg]);
 
-    setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+  } catch (error) {
+    const errorMsg: Message = {
+      id: (Date.now() + 1).toString(),
+      text: error instanceof Error
+        ? error.message
+        : 'Something went wrong. Please try again.',
+      sender: 'bot',
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => [...prev, errorMsg]);
+
+  } finally {
+    setIsLoading(false);
   }
+}
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: bg }]}>
@@ -198,13 +231,18 @@ export default function chatbot() {
             multiline
           />
 
-          <TouchableOpacity
-            style={[styles.sendBtn, { backgroundColor: theme.tint }]}
-            onPress={handleSend}
-            activeOpacity={0.8}
-          >
-            <MaterialCommunityIcons name="send" size={18} color="#fff" />
-          </TouchableOpacity>
+<TouchableOpacity
+  style={[styles.sendBtn, { backgroundColor: theme.tint }]}
+  onPress={handleSend}
+  activeOpacity={0.8}
+  disabled={isLoading || !input.trim()}
+>
+  {isLoading ? (
+  <ActivityIndicator size="small" color="#fff" />
+  ) : (
+  <MaterialCommunityIcons name="send" size={18} color="#fff" />
+  )}
+</TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
 
