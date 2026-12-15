@@ -71,9 +71,6 @@ export default function ProcessTab({
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
   const isWide = width >= 1024;
-  const cols = isDesktop ? 3 : width >= 480 ? 2 : 1;
-  const tileWidth = cols === 3 ? "32.4%" : cols === 2 ? "49%" : "100%";
-  const tileGap = cols === 3 ? "1.4%" : cols === 2 ? "2%" : "0%";
   const colorScheme = useColorScheme() ?? "light";
   const accent = colorScheme === "light" ? colors.tint : colors.tint2;
   const tileBg = colorScheme === "dark" ? "#1E293B" : "#F8FAFC";
@@ -329,13 +326,7 @@ export default function ProcessTab({
         <View
           key={req.requirement_id ?? index}
           style={[
-            isEditing ? styles.rowItem : [
-                styles.chip,
-                {
-                  width: tileWidth,
-                  marginRight: index % cols !== cols - 1 ? tileGap : "0%",
-                },
-              ],
+            isEditing ? styles.rowItem : styles.chip,
             {
               borderColor: colors.border,
               backgroundColor: isEditing ? "transparent" : tileBg,
@@ -391,8 +382,6 @@ export default function ProcessTab({
             </View>
           ) : (
             <View style={styles.reqView}>
-              <View style={[styles.reqBar, { backgroundColor: accent }]} />
-
               <Text
                 style={[
                   styles.reqText,
@@ -785,10 +774,10 @@ const styles = StyleSheet.create({
   },
 
   reqText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
+    flexShrink: 1,
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: "600",
   },
 
   docTag: {
@@ -893,16 +882,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "flex-start",
+    gap: 8,
   },
 
   chip: {
-    marginBottom: 8,
-    justifyContent: "center",
-    minHeight: 38,
     borderWidth: 1,
     borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
   },
 
   reqBar: {

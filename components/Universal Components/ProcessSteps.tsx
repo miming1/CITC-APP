@@ -197,13 +197,13 @@ const styles = StyleSheet.create({
     flexDirection:"row",
     alignItems:"flex-start",
 
-    marginBottom:10,
+    marginBottom:14,
   },
 
 
   checkbox:{
-    width:20,
-    height:20,
+    width:22,
+    height:22,
 
     borderRadius:6,
     borderWidth:2,
@@ -217,10 +217,10 @@ const styles = StyleSheet.create({
 
 
   badge:{
-    width:28,
-    height:28,
+    width:32,
+    height:32,
 
-    borderRadius:14,
+    borderRadius:16,
 
     alignItems:"center",
     justifyContent:"center",
@@ -233,31 +233,31 @@ const styles = StyleSheet.create({
   badgeText:{
     color:"#FFFFFF",
     fontWeight:"700",
-    fontSize:13,
+    fontSize:14,
   },
 
 
   content:{
     flex:1,
 
-    paddingTop:3,
+    paddingTop:4,
   },
 
 
   title:{
-    fontSize:14,
+    fontSize:15,
     fontWeight:"600",
 
-    lineHeight:20,
+    lineHeight:22,
   },
 
 
   sub:{
-    fontSize:12,
+    fontSize:13,
 
-    lineHeight:16,
+    lineHeight:18,
 
-    marginTop:2,
+    marginTop:3,
   },
 
 
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
 
 
   link:{
-    fontSize:12,
+    fontSize:13,
 
     fontWeight:"600",
 
