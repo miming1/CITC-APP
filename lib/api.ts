@@ -261,3 +261,48 @@ export async function fetchAdminStatistics() {
 
   return res.json();
 }
+
+
+export type TrackedRequest = {
+  reference_code: string;
+  title: string;
+  request_type: "regular" | "special";
+  office_name: string | null;
+  status: string;
+  created_at: string;
+
+  requirements: {
+    name: string;
+    status: string;
+  }[];
+
+  steps: {
+    step_number: number;
+    description: string;
+    status: string;
+  }[];
+};
+
+export const checkRequestByReference = async (
+  referenceCode: string
+): Promise<TrackedRequest> => {
+  const response = await fetch(ENDPOINTS.checkRequest, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      reference_code: referenceCode,
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error || data.detail || "Unable to find your request."
+    );
+  }
+
+  return data as TrackedRequest;
+};

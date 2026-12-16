@@ -1,9 +1,7 @@
 from django.urls import path
-from . import views, views_otp
+from . import views, views_otp, special_request_views
 from .views import NotificationListView
 from .views import update_full_process
-from .permission_views import permission_defaults, account_permissions
-from .chatbot_views import chatbot_ask
 
 urlpatterns = [
 
@@ -14,18 +12,11 @@ urlpatterns = [
 
     # ADMIN / ACCOUNTS
     path("admin/statistics/", views.admin_statistics),
-    #path("admin/transaction-history/", views.admin_transaction_history),
+    path("admin/transaction-history/", special_request_views.admin_transaction_history),
     path("offices/", views.list_offices),
     path("accounts/", views.list_accounts),
     path("accounts/create/", views.create_account),
-    path("accounts/", views.list_accounts),
-    path("accounts/create/", views.create_account),
-    path("admin/transaction-history/", views.admin_transaction_history, name="admin_transaction_history"),
-    path("admin/transaction-logs/", views.operational_transaction_logs, name="operational_transaction_logs",),
-
-    # ACCOUNT DEACTIVATION
-    path("accounts/<uuid:user_id>/deactivation-info/", views.account_deactivation_info,),
-    path("accounts/<uuid:user_id>/active/", views.set_account_active,),
+    path("accounts/<uuid:user_id>/active/", views.set_account_active),
     
     # ACCOUNT DEACTIVATION REQUESTS
     path("deactivation-requests/", views.list_deactivation_requests),
@@ -52,15 +43,19 @@ urlpatterns = [
     path('faqs/create/', views.create_faq),
 
     # REQUESTS
-    path('requests/', views.submit_request),
-    path('requests/track/', views.track_requests),
-    path('requests/active/', views.active_requests),
-    path("search-request/", views.search_request_by_reference),
-    path("requests/<int:request_id>/", views.update_request_status),
+    path('requests/', special_request_views.submit_regular_request),
+    path('requests/track/', special_request_views.track_requests),
+    path('requests/active/', special_request_views.active_requests),
+    path("search-request/", special_request_views.search_request_by_reference),
+    path("requests/<int:request_id>/", special_request_views.update_request_status),
+    path("special-request/offices/", special_request_views.special_request_offices),
+    path("special-requests/", special_request_views.special_requests),
+    path("special-requests/<int:request_id>/", special_request_views.update_special_request),
+    path("check-request/", special_request_views.check_request),
 
     # USER
-    path("submission-history/", views.user_submission_history),
-    path('user/submission-history/', views.user_submission_history),
+    path("submission-history/", special_request_views.user_submission_history),
+    path('user/submission-history/', special_request_views.user_submission_history),
 
     # PROFILE
     path('auth/update-profile/', views.update_profile),
@@ -74,12 +69,4 @@ urlpatterns = [
     path('auth/forgot-password/', views_otp.forgot_password),
     path('auth/verify-otp/', views_otp.verify_reset_otp),
     path('auth/reset-password/', views_otp.reset_password),
-
-    # PERMISSIONS
-    path("permissions/defaults/", permission_defaults, name="permission_defaults"), 
-    # path("permissions/defaults/", permission_defaults),
-    path("accounts/<uuid:user_id>/permissions/", account_permissions),
-
-    #CHATBOT
-    path('chatbot/ask/', chatbot_ask, name='chatbot_ask'),
 ]

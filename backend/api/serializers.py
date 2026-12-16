@@ -215,40 +215,29 @@ class RequestSerializer(serializers.ModelSerializer):
 
 
 class ActiveRequestSerializer(serializers.ModelSerializer):
-    procedure_name = serializers.CharField(
-        source="procedure.procedure_name",
-        read_only=True,
-    )
+    procedure_name = serializers.SerializerMethodField()
     office_name = serializers.SerializerMethodField()
     student_name = serializers.SerializerMethodField()
-    id_number = serializers.CharField(
-        source="user.id_number",
-        read_only=True,
-    )
-    program = serializers.CharField(
-        source="user.program",
-        read_only=True,
-    )
-    year_level = serializers.IntegerField(
-        source="user.year_level",
-        read_only=True,
-    )
-    email = serializers.EmailField(
-        source="user.email",
-        read_only=True,
-    )
+    id_number = serializers.SerializerMethodField()
+    program = serializers.SerializerMethodField()
+    year_level = serializers.SerializerMethodField()
+    email = serializers.SerializerMethodField()
+    document_name = serializers.SerializerMethodField()
+    days_remaining = serializers.SerializerMethodField()
+    request_type = serializers.CharField(read_only=True)
+    special_request_data = serializers.JSONField(read_only=True)
+
     attachments = RequestDocumentSerializer(
         source="requestdocuments_set",
         many=True,
         read_only=True,
     )
-    document_name = serializers.SerializerMethodField()
-    days_remaining = serializers.SerializerMethodField()
 
     class Meta:
         model = Requests
         fields = [
             "request_id",
+            "request_type",
             "procedure_name",
             "office_name",
             "student_name",
@@ -263,33 +252,85 @@ class ActiveRequestSerializer(serializers.ModelSerializer):
             "remarks",
             "days_remaining",
             "created_at",
+            "updated_at",
+            "special_request_data",
         ]
 
-    def get_student_name(self, obj):
-        if not obj.user:
-            return None
-        return f"{obj.user.first_name} {obj.user.last_name}".strip()
+    def get_procedure_name(self, obj):
+        if obj.request_type == "special":
+            return obj.procedure_name_snapshot
+
+        if obj.procedure_id:
+            return obj.procedure.procedure_name
+
+        return obj.procedure_name_snapshot
 
     def get_office_name(self, obj):
-        office_proc = (
-            OfficeProcedures.objects
-            .select_related("office")
-            .filter(procedure=obj.procedure)
-            .first()
-        )
-        return office_proc.office.office_name if office_proc else None
+        if obj.office_id:
+            return obj.office.office_name
+
+        if obj.procedure_id:
+            assignment = (
+                OfficeProcedures.objects
+                .select_related("office")
+                .filter(procedure=obj.procedure)
+                .first()
+            )
+
+            if assignment and assignment.office:
+                return assignment.office.office_name
+
+        return None
+
+    def get_student_name(self, obj):
+        if obj.request_type == "special" or not obj.user_id:
+            return None
+
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
+
+    def get_id_number(self, obj):
+        if obj.request_type == "special" or not obj.user_id:
+            return None
+
+        return obj.user.id_number
+
+    def get_program(self, obj):
+        if obj.request_type == "special" or not obj.user_id:
+            return None
+
+        return obj.user.program
+
+    def get_year_level(self, obj):
+        if obj.request_type == "special" or not obj.user_id:
+            return None
+
+        return obj.user.year_level
+
+    def get_email(self, obj):
+        if obj.request_type == "special" or not obj.user_id:
+            return None
+
+        return obj.user.email
 
     def get_document_name(self, obj):
+        if obj.request_type == "special":
+            return obj.procedure_name_snapshot
+
         names = []
+
         for attachment in obj.requestdocuments_set.all():
-            if attachment.document:
+            if attachment.document_id:
                 names.append(attachment.document.document_name)
             elif attachment.document_name_snapshot:
                 names.append(attachment.document_name_snapshot)
+
         return ", ".join(names) if names else None
 
     def get_days_remaining(self, obj):
-        if obj.status.lower() != "rejected":
+        if obj.request_type == "special":
+            return None
+
+        if (obj.status or "").lower() != "rejected":
             return None
 
         rejected_dates = [
@@ -302,5 +343,9 @@ class ActiveRequestSerializer(serializers.ModelSerializer):
             return None
 
         expiry_date = max(rejected_dates) + timedelta(days=7)
-        remaining = (expiry_date - timezone.now()).days
+
+        remaining = (
+            expiry_date - timezone.now()
+        ).days
+
         return max(remaining, 0)

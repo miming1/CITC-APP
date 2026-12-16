@@ -39,8 +39,6 @@ const GOLD = "#EBA937";
 const WIDE_BREAKPOINT = 900;
 const APP_NAME = "CITC-APP";
 
-// Shows/hides the "Track a document" feature (UI only for now).
-// true = visible, false = hidden. No other changes needed.
 const ENABLE_TRACKING = true;
 
 const PANEL_IMAGE: any = require("../assets/images/login-bg.jpg");
@@ -358,6 +356,9 @@ export default function LoginScreen() {
   // Which screen is open: account forms ("auth") or guest tracking ("track")
   const [mode, setMode] = useState<"auth" | "track">("auth");
   const [trackCode, setTrackCode] = useState("");
+  const [trackToken, setTrackToken] = useState("");
+  const [isTracking, setIsTracking] = useState(false);
+  const [guestTrackingResult, setGuestTrackingResult] = useState<any>(null);
   const [trackMessage, setTrackMessage] = useState<{
     type: "error" | "success";
     text: string;
@@ -655,14 +656,71 @@ export default function LoginScreen() {
     }).start();
   }
 
-  // Guest tracking lookup (not connected to the server yet)
-  function handleTrack() {
+  
+  async function handleTrack() {
     const code = trackCode.trim();
+
     if (!code) {
-      return setTrackMessage({ type: "error", text: "Please enter your tracking code." });
+      setTrackMessage({
+        type: "error",
+        text: "Please enter your tracking code.",
+      });
+      return;
     }
-    // TODO: call the guest tracking endpoint here (no auth token needed).
-    setTrackMessage({ type: "success", text: "Tracking lookup is coming soon." });
+
+    if (isTracking) return;
+
+    try {
+      setIsTracking(true);
+      setTrackMessage(null);
+
+      const res = await fetch(ENDPOINTS.checkRequest, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          reference_code: code,
+        }),
+      });
+
+      const data = await res.json();
+
+      // No exact matching tracking code
+      if (res.status === 404) {
+        setTrackMessage({
+          type: "error",
+          text: "Tracking code not found. Please check your code and try again.",
+        });
+        return;
+      }
+
+      if (!res.ok) {
+        setTrackMessage({
+          type: "error",
+          text: data.error || "Unable to retrieve tracking information.",
+        });
+        return;
+      }
+
+      // Exact tracking code exists: proceed to tracking details
+      router.push({
+        pathname: "/CheckRequest",
+        params: {
+          trackingCode: code.toUpperCase(),
+        },
+      });
+
+    } catch (error) {
+      console.error("Tracking error:", error);
+
+      setTrackMessage({
+        type: "error",
+        text: "Unable to connect to the server. Please try again.",
+      });
+    } finally {
+      setIsTracking(false);
+    }
   }
 
   // ── Render helpers ───────────────────────────────────────────
@@ -1004,11 +1062,22 @@ export default function LoginScreen() {
           onSubmit: handleTrack,
         })}
 
-        <TouchableOpacity style={[s.btn, btnDensity]} onPress={handleTrack} activeOpacity={0.88}>
-          <Text style={s.btnText}>Track Document</Text>
+        
+        <TouchableOpacity
+          style={[s.btn, btnDensity, isTracking && s.btnDisabled]}
+          onPress={handleTrack}
+          activeOpacity={0.88}
+          disabled={isTracking}
+        >
+          {isTracking ? (
+            <ActivityIndicator color={T.btnText} />
+          ) : (
+            <Text style={s.btnText}>Track Document</Text>
+          )}
         </TouchableOpacity>
 
         {renderMessage(trackMessage)}
+
       </>
     );
   }

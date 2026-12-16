@@ -18,6 +18,20 @@ from django.db import transaction
 import uuid
 import random
 
+import secrets
+
+from django.contrib.auth.hashers import make_password, check_password
+from django.db import transaction
+from django.db.models import Q
+
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .models import (
+    AdminAuditLog,
+)
+
 from django.core.paginator import Paginator, EmptyPage
 from django.utils.dateparse import parse_date
 
@@ -285,6 +299,57 @@ def can_handle_requests(p):
     if r == DEAN:
         return True
     return r in (CHAIR, STAFF, FACULTY) and bool(p.office_id)
+
+
+SPECIAL_ACTIVE_STATUSES = [
+    "Pending",
+    "Pending Requirements",
+    "Under Review",
+    "In Progress",
+    "On Hold",
+]
+
+
+def get_special_request_for_staff(profile, request_id):
+    """
+    Retrieve a special request only when the staff member
+    is allowed to handle its originating office.
+    """
+    details = (
+        SpecialRequestDetails.objects
+        .select_related(
+            "request",
+            "originating_office",
+            "created_by",
+        )
+        .filter(request_id=request_id)
+        .first()
+    )
+
+    if not details:
+        return None
+
+    if not handles_all_requests(profile):
+        if details.originating_office_id != profile.office_id:
+            return None
+
+    return details
+
+
+def validate_special_request_status(value):
+    allowed = [
+        "Pending",
+        "Pending Requirements",
+        "Under Review",
+        "In Progress",
+        "On Hold",
+        "Approved",
+        "Rejected",
+        "Completed",
+        "Cancelled",
+    ]
+
+    return value in allowed
 
 
 # =========================
@@ -769,6 +834,284 @@ def create_full_process(request):
         },
         status=201
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_special_request(request):
+    profile = _profile(request)
+
+    if not profile:
+        return Response(
+            {"error": "Profile not found."},
+            status=404,
+        )
+
+    title = (request.data.get("request_title") or "").strip()
+    description = (request.data.get("description") or "").strip()
+    requester_type = request.data.get("requester_type", "student")
+
+    requirement_list = request.data.get("requirements", [])
+    step_list = request.data.get("steps", [])
+
+    if not title or not description:
+        return Response(
+            {"error": "Title and description are required."},
+            status=400,
+        )
+
+    if not isinstance(requirement_list, list):
+        return Response(
+            {"error": "Requirements must be a list."},
+            status=400,
+        )
+
+    if not isinstance(step_list, list):
+        return Response(
+            {"error": "Steps must be a list."},
+            status=400,
+        )
+
+    if requester_type not in ["student", "guest"]:
+        return Response(
+            {"error": "Invalid requester type."},
+            status=400,
+        )
+
+    # Student requests must belong to the logged-in student.
+    if requester_type == "student":
+        if role_of(profile) != STUDENT:
+            return Response(
+                {"error": "Only students may submit student requests."},
+                status=403,
+            )
+
+        requester_name = (
+            f"{profile.first_name} {profile.last_name}"
+        ).strip()
+
+        requester_contact = profile.email
+        student_id_number = profile.id_number
+        office_id = request.data.get("originating_office")
+
+        created_by = None
+        request_user = profile
+        guest_token = None
+
+    # Guest requests can only be encoded by authorized staff.
+    else:
+        if not can_handle_requests(profile):
+            return Response(
+                {"error": "You are not allowed to encode guest requests."},
+                status=403,
+            )
+
+        requester_name = (
+            request.data.get("requester_name") or ""
+        ).strip()
+
+        requester_contact = (
+            request.data.get("requester_contact") or ""
+        ).strip()
+
+        student_id_number = None
+        office_id = request.data.get("originating_office")
+
+        created_by = profile
+        request_user = None
+
+        if not requester_name:
+            return Response(
+                {"error": "Guest requester name is required."},
+                status=400,
+            )
+
+        guest_token = secrets.token_urlsafe(32)
+
+    if not office_id:
+        if requester_type == "student":
+            return Response(
+                {"error": "Please select the responsible office."},
+                status=400,
+            )
+
+        office_id = profile.office_id
+
+    try:
+        office = Offices.objects.get(pk=office_id)
+    except Offices.DoesNotExist:
+        return Response(
+            {"error": "Invalid office."},
+            status=400,
+        )
+
+    # Staff must not create requests for an office outside
+    # their permitted scope.
+    if requester_type == "guest" and not handles_all_requests(profile):
+        if office.office_id != profile.office_id:
+            return Response(
+                {"error": "You cannot create requests for another office."},
+                status=403,
+            )
+
+    # Validate all custom fields before writing anything.
+    for requirement in requirement_list:
+        if (
+            not isinstance(requirement, dict)
+            or not str(requirement.get("requirement_name", "")).strip()
+        ):
+            return Response(
+                {"error": "Each requirement needs a name."},
+                status=400,
+            )
+
+    for index, step in enumerate(step_list, start=1):
+        if (
+            not isinstance(step, dict)
+            or not str(step.get("step_description", "")).strip()
+        ):
+            return Response(
+                {"error": f"Step {index} needs a description."},
+                status=400,
+            )
+
+    reference_code = f"SPC-{secrets.token_hex(6).upper()}"
+
+    try:
+        with transaction.atomic():
+            main_request = Requests.objects.create(
+                user=request_user,
+                procedure=None,
+                procedure_name_snapshot=title,
+                reference_code=reference_code,
+                status="Pending",
+                remarks=None,
+            )
+
+            details = SpecialRequestDetails.objects.create(
+                request=main_request,
+                request_title=title,
+                description=description,
+                requester_type=requester_type,
+                requester_name=requester_name,
+                requester_contact=requester_contact or None,
+                student_id_number=student_id_number,
+                originating_office=office,
+                created_by=created_by,
+                guest_tracking_token_hash=(
+                    make_password(guest_token)
+                    if guest_token else None
+                ),
+            )
+
+            for item in requirement_list:
+                SpecialRequestRequirements.objects.create(
+                    special_request=details,
+                    requirement_name=item["requirement_name"].strip(),
+                    status="Not Submitted",
+                )
+
+            for index, item in enumerate(step_list, start=1):
+                SpecialRequestSteps.objects.create(
+                    special_request=details,
+                    step_number=index,
+                    step_description=item["step_description"].strip(),
+                    office_location=item.get("office_location") or None,
+                    person_in_charge=item.get("person_in_charge") or None,
+                    status="Not Started",
+                )
+
+    except Exception:
+        # The transaction rolls back if a related record fails.
+        raise
+
+    response_data = {
+        "message": "Special request created successfully.",
+        "request_id": main_request.request_id,
+        "reference_code": reference_code,
+        "status": main_request.status,
+        "special_request": SpecialRequestSerializer(details).data,
+    }
+
+    # Only return the raw token during guest-request creation.
+    if guest_token:
+        response_data["guest_tracking_token"] = guest_token
+
+    return Response(response_data, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def list_special_requests(request):
+    profile = _profile(request)
+
+    if not profile:
+        return Response(
+            {"error": "Profile not found."},
+            status=404,
+        )
+
+    qs = (
+        SpecialRequestDetails.objects
+        .select_related(
+            "request",
+            "originating_office",
+            "created_by",
+        )
+        .prefetch_related("requirements", "steps")
+        .order_by("-request__created_at")
+    )
+
+    if role_of(profile) == STUDENT:
+        qs = qs.filter(request__user=profile)
+    else:
+        if not handles_all_requests(profile):
+            qs = qs.filter(
+                originating_office_id=profile.office_id
+            )
+
+    status_filter = request.query_params.get("status")
+    search = (request.query_params.get("search") or "").strip()
+
+    if status_filter:
+        qs = qs.filter(request__status__iexact=status_filter)
+
+    if search:
+        qs = qs.filter(
+            Q(request_title__icontains=search)
+            | Q(request__reference_code__icontains=search)
+            | Q(requester_name__icontains=search)
+        )
+
+    return Response(
+        SpecialRequestSerializer(qs, many=True).data
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def special_request_detail(request, request_id):
+    profile = _profile(request)
+
+    if not profile:
+        return Response({"error": "Profile not found."}, status=404)
+
+    details = get_special_request_for_staff(profile, request_id)
+
+    if role_of(profile) == STUDENT:
+        details = (
+            SpecialRequestDetails.objects
+            .filter(request_id=request_id, request__user=profile)
+            .select_related("request", "originating_office")
+            .prefetch_related("requirements", "steps")
+            .first()
+        )
+
+    if not details:
+        return Response({"error": "Request not found."}, status=404)
+
+    return Response(SpecialRequestSerializer(details).data)
+
 
 # =========================
 # UPDATE FULL PROCESS (ADMIN)
@@ -1477,6 +1820,35 @@ def active_requests(request):
             .prefetch_related("requestdocuments_set")
             .order_by("-created_at")
         )
+
+        special_qs = (
+            Requests.objects
+            .filter(
+                special_details__isnull=False,
+                status__in=SPECIAL_ACTIVE_STATUSES,
+            )
+            .select_related(
+                "procedure",
+                "user",
+                "special_details",
+                "special_details__originating_office",
+            )
+            .prefetch_related(
+                "requestdocuments_set",
+                "special_details__requirements",
+                "special_details__steps",
+            )
+            .order_by("-created_at")
+        )
+
+        if role_of(profile) == STUDENT:
+            special_qs = special_qs.filter(user=profile)
+        else:
+            if not handles_all_requests(profile):
+                special_qs = special_qs.filter(
+                    special_details__originating_office_id=profile.office_id
+                )
+
     else:
         docs = ProcedureDocuments.objects.all()
 
@@ -1652,6 +2024,325 @@ def update_request_status(request, request_id):
 
     return Response({"message": "Request updated successfully"})
 
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def update_special_request_status(request, request_id):
+    profile = _profile(request)
+
+    if not profile or not can_handle_requests(profile):
+        return Response(
+            {"error": "Only authorized staff can update this request."},
+            status=403,
+        )
+
+    details = get_special_request_for_staff(profile, request_id)
+
+    if not details:
+        return Response({"error": "Request not found."}, status=404)
+
+    new_status = (request.data.get("status") or "").strip()
+    remarks = request.data.get("remarks")
+
+    if not validate_special_request_status(new_status):
+        return Response(
+            {"error": "Invalid request status."},
+            status=400,
+        )
+
+    main_request = details.request
+    before_status = main_request.status
+    before_remarks = main_request.remarks
+
+    main_request.status = new_status
+
+    if remarks is not None:
+        main_request.remarks = remarks
+
+    main_request.save(update_fields=["status", "remarks"])
+
+    record_admin_audit(
+        actor=profile,
+        category="request",
+        action="special_request_status_updated",
+        object_type="special_request",
+        object_id=main_request.request_id,
+        object_label=details.request_title,
+        before_data={
+            "status": before_status,
+            "remarks": before_remarks,
+        },
+        after_data={
+            "status": main_request.status,
+            "remarks": main_request.remarks,
+        },
+    )
+
+    return Response({
+        "message": "Special request status updated.",
+        "status": main_request.status,
+        "remarks": main_request.remarks,
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def add_special_requirement(request, request_id):
+    profile = _profile(request)
+
+    if not profile or not can_handle_requests(profile):
+        return Response({"error": "Not allowed."}, status=403)
+
+    details = get_special_request_for_staff(profile, request_id)
+
+    if not details:
+        return Response({"error": "Request not found."}, status=404)
+
+    name = (request.data.get("requirement_name") or "").strip()
+
+    if not name:
+        return Response(
+            {"error": "Requirement name is required."},
+            status=400,
+        )
+
+    item = SpecialRequestRequirements.objects.create(
+        special_request=details,
+        requirement_name=name,
+        updated_by=profile,
+    )
+
+    return Response(
+        SpecialRequestRequirementSerializer(item).data,
+        status=201,
+    )
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def update_special_requirement(request, requirement_id):
+    profile = _profile(request)
+
+    if not profile or not can_handle_requests(profile):
+        return Response({"error": "Not allowed."}, status=403)
+
+    item = (
+        SpecialRequestRequirements.objects
+        .select_related("special_request")
+        .filter(pk=requirement_id)
+        .first()
+    )
+
+    if not item:
+        return Response({"error": "Requirement not found."}, status=404)
+
+    if (
+        not handles_all_requests(profile)
+        and item.special_request.originating_office_id != profile.office_id
+    ):
+        return Response({"error": "Not allowed."}, status=403)
+
+    allowed = [
+        "Not Submitted",
+        "Submitted",
+        "Under Verification",
+        "Verified",
+        "Rejected",
+        "Not Required",
+    ]
+
+    new_status = request.data.get("status")
+
+    if new_status is not None and new_status not in allowed:
+        return Response({"error": "Invalid requirement status."}, status=400)
+
+    if "requirement_name" in request.data:
+        item.requirement_name = request.data["requirement_name"].strip()
+
+    if new_status is not None:
+        item.status = new_status
+
+    if "remarks" in request.data:
+        item.remarks = request.data["remarks"]
+
+    item.updated_by = profile
+    item.save()
+
+    return Response(SpecialRequestRequirementSerializer(item).data)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def add_special_step(request, request_id):
+    profile = _profile(request)
+
+    if not profile or not can_handle_requests(profile):
+        return Response({"error": "Not allowed."}, status=403)
+
+    details = get_special_request_for_staff(profile, request_id)
+
+    if not details:
+        return Response({"error": "Request not found."}, status=404)
+
+    description = (
+        request.data.get("step_description") or ""
+    ).strip()
+
+    if not description:
+        return Response(
+            {"error": "Step description is required."},
+            status=400,
+        )
+
+    last_step = (
+        details.steps.order_by("-step_number").first()
+    )
+
+    next_number = last_step.step_number + 1 if last_step else 1
+
+    item = SpecialRequestSteps.objects.create(
+        special_request=details,
+        step_number=next_number,
+        step_description=description,
+        office_location=request.data.get("office_location") or None,
+        person_in_charge=request.data.get("person_in_charge") or None,
+        updated_by=profile,
+    )
+
+    return Response(
+        SpecialRequestStepSerializer(item).data,
+        status=201,
+    )
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def update_special_step(request, step_id):
+    profile = _profile(request)
+
+    if not profile or not can_handle_requests(profile):
+        return Response({"error": "Not allowed."}, status=403)
+
+    item = (
+        SpecialRequestSteps.objects
+        .select_related("special_request")
+        .filter(pk=step_id)
+        .first()
+    )
+
+    if not item:
+        return Response({"error": "Step not found."}, status=404)
+
+    if (
+        not handles_all_requests(profile)
+        and item.special_request.originating_office_id != profile.office_id
+    ):
+        return Response({"error": "Not allowed."}, status=403)
+
+    allowed = [
+        "Not Started",
+        "In Progress",
+        "Completed",
+        "On Hold",
+        "Skipped",
+    ]
+
+    new_status = request.data.get("status")
+
+    if new_status is not None and new_status not in allowed:
+        return Response({"error": "Invalid step status."}, status=400)
+
+    if "step_description" in request.data:
+        item.step_description = request.data["step_description"].strip()
+
+    if "office_location" in request.data:
+        item.office_location = request.data["office_location"]
+
+    if "person_in_charge" in request.data:
+        item.person_in_charge = request.data["person_in_charge"]
+
+    if new_status is not None:
+        item.status = new_status
+
+    if "remarks" in request.data:
+        item.remarks = request.data["remarks"]
+
+    item.updated_by = profile
+    item.save()
+
+    return Response(SpecialRequestStepSerializer(item).data)
+
+
+@api_view(["POST"])
+@permission_classes([])
+def guest_track_special_request(request):
+    reference_code = (
+        request.data.get("reference_code") or ""
+    ).strip()
+
+    token = (request.data.get("tracking_token") or "").strip()
+
+    if not reference_code or not token:
+        return Response(
+            {"error": "Reference code and tracking token are required."},
+            status=400,
+        )
+
+    details = (
+        SpecialRequestDetails.objects
+        .select_related("request", "originating_office")
+        .prefetch_related("requirements", "steps")
+        .filter(
+            request__reference_code=reference_code,
+            requester_type="guest",
+        )
+        .first()
+    )
+
+    if not details:
+        return Response(
+            {"error": "Invalid tracking credentials."},
+            status=404,
+        )
+
+    if not details.guest_tracking_token_hash:
+        return Response(
+            {"error": "Invalid tracking credentials."},
+            status=404,
+        )
+
+    if not check_password(
+        token,
+        details.guest_tracking_token_hash,
+    ):
+        return Response(
+            {"error": "Invalid tracking credentials."},
+            status=404,
+        )
+
+    return Response({
+        "reference_code": details.request.reference_code,
+        "request_title": details.request_title,
+        "status": details.request.status,
+        "office": details.originating_office.office_name,
+        "created_at": details.request.created_at,
+        "requirements": [
+            {
+                "requirement_name": item.requirement_name,
+                "status": item.status,
+            }
+            for item in details.requirements.all()
+        ],
+        "steps": [
+            {
+                "step_number": item.step_number,
+                "step_description": item.step_description,
+                "office_location": item.office_location,
+                "status": item.status,
+            }
+            for item in details.steps.all()
+        ],
+    })
 
 # =========================
 # PROCESS SCREEN
