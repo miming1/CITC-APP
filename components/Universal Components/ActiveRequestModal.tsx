@@ -281,6 +281,48 @@ export default function ActiveRequestModal({
                             </>
                         )}
 
+                        {selectedItem?.request_type === "special" && selectedItem?.special_request_data && (
+                            <>
+                                {isAdmin && selectedItem.special_request_data.requester && (
+                                    <View style={styles.infoGroup}>
+                                        <Text style={[styles.infoLabel, { color: colors.text }]}>Requester</Text>
+                                        <Text style={[styles.infoValue, { color: colors.text }]}>
+                                            {selectedItem.special_request_data.requester.name || "Not specified"}
+                                        </Text>
+                                        <Text style={[styles.infoValue, { color: colors.text }]}>
+                                            Contact: {selectedItem.special_request_data.requester.contact || "Not specified"}
+                                        </Text>
+                                    </View>
+                                )}
+                                <View style={styles.infoGroup}>
+                                    <Text style={[styles.infoLabel, { color: colors.text }]}>Request Description</Text>
+                                    <Text style={[styles.infoValue, { color: colors.text }]}>
+                                        {selectedItem.special_request_data.description || "No description provided."}
+                                    </Text>
+                                </View>
+                                {!!selectedItem.special_request_data.requirements?.length && (
+                                    <View style={styles.infoGroup}>
+                                        <Text style={[styles.infoLabel, { color: colors.text }]}>Requirements</Text>
+                                        {selectedItem.special_request_data.requirements.map((item: any, index: number) => (
+                                            <Text key={item.id || index} style={[styles.infoValue, { color: colors.text, marginTop: 4 }]}>
+                                                • {item.name} — {item.status || "Pending"}
+                                            </Text>
+                                        ))}
+                                    </View>
+                                )}
+                                {!!selectedItem.special_request_data.steps?.length && (
+                                    <View style={styles.infoGroup}>
+                                        <Text style={[styles.infoLabel, { color: colors.text }]}>Processing Steps</Text>
+                                        {selectedItem.special_request_data.steps.map((item: any, index: number) => (
+                                            <Text key={index} style={[styles.infoValue, { color: colors.text, marginTop: 4 }]}>
+                                                {item.step_number || index + 1}. {item.description} — {item.status || "Pending"}
+                                            </Text>
+                                        ))}
+                                    </View>
+                                )}
+                            </>
+                        )}
+
                         <View style={styles.infoGroup}>
                             <Text
                                 style={[

@@ -51,6 +51,9 @@ export default function RootLayout() {
          <Stack.Screen name="ManageAccounts" />
          <Stack.Screen name="Notifications" />
          <Stack.Screen name="TransactionLogs" />
+         <Stack.Screen name="CheckRequest" />
+         <Stack.Screen name="UserSpecialRequest" />
+         <Stack.Screen name="AdminSpecialRequest" />
 
         </Stack>
         <StatusBar style="auto" />
