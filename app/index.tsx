@@ -502,7 +502,7 @@ export default function LoginScreen() {
 
     try {
       setIsLoggingIn(true);
-      setMessage({ type: "success", text: "Logging you in..." });
+      setMessage({ type: "success", text: "Logging you in" });
 
       const result = await loginUser(idNumber, password);
       const roleId = Number((result as any).role_id);
