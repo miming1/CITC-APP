@@ -277,29 +277,27 @@ export default function UserDashboard() {
         showsVerticalScrollIndicator={true}
       >
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
-          {/* HERO: question first, search box right under it */}
+          {/* SEARCH */}
+          <SearchBar
+            placeholder="Search procedures or FAQs..."
+            onSearch={() => {
+              router.push({
+                pathname: "/SearchResults",
+                params: { query: search, roleId: 1 },
+              });
+            }}
+            onChangeText={setSearch}
+          />
+
+          {/* INTRO: tells the student what this page is for */}
           <View style={styles.intro}>
             <Text style={[styles.introTitle, { color: textPri }]}>
               What do you need help with today?
             </Text>
             <Text style={[styles.introSub, { color: textSec }]}>
-              Search for a procedure or an answer, or pick a shortcut below.
+              Pick a shortcut below, or search above to find a procedure or an
+              answer.
             </Text>
-          </View>
-
-          <View style={styles.searchWrap}>
-            <SearchBar
-              placeholder="Search Procedures or FAQs"
-              value={search}
-              onChangeText={setSearch}
-              onSearch={(q) => {
-                if (!q.trim()) return;
-                router.push({
-                  pathname: "/SearchResults",
-                  params: { query: q, roleId: 1 },
-                });
-              }}
-            />
           </View>
 
           {/* QUICK ACTIONS */}
@@ -401,7 +399,7 @@ export default function UserDashboard() {
             <View style={styles.loading}>
               <ActivityIndicator size="large" color={colors.tint2} />
               <Text style={{ color: textSec, marginTop: 10 }}>
-                Loading Procedures and FAQs
+                Loading procedures and FAQs…
               </Text>
             </View>
           ) : (
@@ -447,12 +445,70 @@ export default function UserDashboard() {
               </View>
             </View>
           )}
+          {/* SPECIAL REQUESTS: separate section, matching the admin dashboard */}
+          <View style={styles.sectionPad}>
+            <SectionTitle
+              label="Special Requests"
+              accent={colors.tint}
+              sub="Submit a request that is not covered by the standard procedures."
+            />
+
+            <Pressable
+              onPress={() => go("/UserSpecialRequest")}
+              accessibilityRole="button"
+              accessibilityLabel="Submit a Special Request"
+              style={(state: any) => [
+                styles.specialRequestTile,
+                webHover,
+                {
+                  backgroundColor: state.hovered
+                    ? isDark
+                      ? "#2A2150"
+                      : "#F3EEFF"
+                    : isDark
+                    ? "#241D40"
+                    : "#F8F5FF",
+                  borderColor: state.hovered ? "#EBA937" : colors.border,
+                  opacity: state.pressed ? 0.85 : 1,
+                },
+                state.hovered && tileHover,
+              ]}
+            >
+              <View
+                style={[
+                  styles.specialRequestIcon,
+                  { backgroundColor: isDark ? "#3B2F73" : "#DDD1FF" },
+                ]}
+              >
+                <MaterialIcons
+                  name="assignment-late"
+                  size={24}
+                  color={isDark ? "#C4B5FD" : "#422780"}
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.specialRequestTitle, { color: textPri }]}>
+                  Submit Special Request
+                </Text>
+
+                <Text style={[styles.specialRequestSubtitle, { color: textSec }]}>
+                  Request assistance for something outside the listed procedures.
+                </Text>
+              </View>
+
+              <MaterialIcons
+                name="chevron-right"
+                size={24}
+                color={isDark ? "#C4B5FD" : "#422780"}
+              />
+            </Pressable>
+          </View>
         </View>
       </ScrollView>
 
       <FloatingButtons
         activeTab="faq"
-        roleId={1}
         isStudent
       />
     </SafeAreaView>
@@ -480,23 +536,13 @@ const styles = StyleSheet.create({
     paddingBottom: 160,
   },
 
-  // ── Hero ──
+  // ── Intro ──
   intro: {
     paddingHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 16,
-    alignItems: "center",
+    marginTop: 18,
   },
-  introTitle: { fontSize: 22, fontWeight: "800", textAlign: "center" },
-  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4, textAlign: "center" },
-  searchWrap: {
-    width: "100%",
-    maxWidth: 672, // 640 bar + 16 padding each side
-    alignSelf: "center",
-    paddingHorizontal: 16,
-    // Keeps the suggestion dropdown above the content below it.
-    zIndex: 20,
-  },
+  introTitle: { fontSize: 22, fontWeight: "800" },
+  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4 },
 
   // ── Section headings (match Process page) ──
   sectionPad: {
@@ -588,5 +634,34 @@ const styles = StyleSheet.create({
   },
   col: {
     flex: 1,
+  },
+  // ── Special Requests ──
+  specialRequestTile: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+
+  specialRequestIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  specialRequestTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+
+  specialRequestSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
   },
 });

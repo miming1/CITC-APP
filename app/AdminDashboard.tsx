@@ -1,3 +1,4 @@
+
 import { MaterialIcons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
@@ -278,6 +279,9 @@ export default function AdminDashboard() {
 
   const me = useMe();
   const role: number = me?.role_id ?? 0;
+
+  // Dean, Chairperson, Staff, and Faculty only
+  const canManageSpecialRequests = [3, 4, 5, 6].includes(role);
 
   const [stats, setStats] = useState<any>({ procedures: 0, faqs: 0, requests: 0 });
   const [procedures, setProcedures] = useState<Procedure[]>([]);
@@ -641,6 +645,33 @@ export default function AdminDashboard() {
             <View style={styles.column}>{proceduresBlock}</View>
             <View style={styles.column}>{faqBlock}</View>
           </View>
+                    
+          
+          {/* SPECIAL REQUESTS: Dean, Chairperson, Staff, and Faculty only */}
+          {canManageSpecialRequests && (
+            <View style={styles.section}>
+              <SectionTitle
+                label="Special Requests"
+                accent={colors.tint}
+                sub="Create and manage custom academic requests outside the standard procedures."
+              />
+
+              <View style={styles.tileRow}>
+                <ActionTile
+                  icon="assignment"
+                  title="Manage Special Requests"
+                  subtitle="Create, review, and update special requests"
+                  accent={isDark ? "#C4B5FD" : "#422780"}
+                  iconBg={isDark ? "#3B2F73" : "#DDD1FF"}
+                  bg={isDark ? "#2A2150" : "#F3EEFF"}
+                  border={colors.border}
+                  text={colors.text}
+                  sub={colors.icon}
+                  onPress={() => router.push("/AdminSpecialRequest")}
+                />
+              </View>
+            </View>
+          )}
         </View>
       </ScrollView>
 

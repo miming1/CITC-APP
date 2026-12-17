@@ -1,3 +1,4 @@
+
 import React from "react";
 import {
     Text,
@@ -29,8 +30,8 @@ export default function ActiveRequestCard({
         <TouchableOpacity
             key={
                 type === "history"
-                ? item.req_doc_id
-                : item.request_id
+                    ? item.req_doc_id
+                    : item.request_id
             }
             style={[
                 styles.card,
@@ -64,6 +65,20 @@ export default function ActiveRequestCard({
             <View style={styles.cardContent}>
                 <View style={styles.content}>
 
+                    {/* Special Request Label */}
+                    {item.request_type === "special" && (
+                        <Text
+                            style={{
+                                color: "#7C3AED",
+                                fontSize: 11,
+                                fontWeight: "800",
+                                marginBottom: 5,
+                            }}
+                        >
+                            SPECIAL REQUEST
+                        </Text>
+                    )}
+
                     <Text
                         style={[
                             styles.cardTitle,
@@ -74,28 +89,29 @@ export default function ActiveRequestCard({
                     </Text>
 
                     <StatusBadge status={item.status} />
-                    {type === "history" && (
-                    <>
-                        <Text
-                            style={{
-                                color: colors.icon,
-                                fontSize: 12,
-                                marginTop: 5
-                            }}
-                        >
-                            {item.student_name}
-                        </Text>
 
-                        <Text
-                            style={{
-                                color: colors.icon,
-                                fontSize: 12
-                            }}
-                        >
-                            Ref: {item.reference_code}
-                        </Text>
-                    </>
-                )}
+                    {type === "history" && (
+                        <>
+                            <Text
+                                style={{
+                                    color: colors.icon,
+                                    fontSize: 12,
+                                    marginTop: 5
+                                }}
+                            >
+                                {item.student_name}
+                            </Text>
+
+                            <Text
+                                style={{
+                                    color: colors.icon,
+                                    fontSize: 12
+                                }}
+                            >
+                                Ref: {item.reference_code}
+                            </Text>
+                        </>
+                    )}
 
                     {type === "active" &&
                         item.status === "Rejected" &&
@@ -110,15 +126,15 @@ export default function ActiveRequestCard({
                                                 : "#242020"
                                             : colorScheme === "dark"
                                                 ? item.days_remaining <= 2
-                                                    ? "#FF6B6B"   // brighter red
+                                                    ? "#FF6B6B"
                                                     : item.days_remaining <= 4
-                                                        ? "#FDBA74" // brighter orange
-                                                        : "#4ADE80" // brighter green
+                                                        ? "#FDBA74"
+                                                        : "#4ADE80"
                                                 : item.days_remaining <= 2
-                                                    ? "#DC2626"   // red
+                                                    ? "#DC2626"
                                                     : item.days_remaining <= 4
-                                                        ? "#EA580C" // orange
-                                                        : "#15803D",// green
+                                                        ? "#EA580C"
+                                                        : "#15803D",
                                     },
                                 ]}
                             >

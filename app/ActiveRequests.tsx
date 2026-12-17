@@ -15,22 +15,54 @@ import React, { useCallback, useRef, useState } from "react";
 type ActiveRequest = {
   request_id: number;
 
+  request_type: "regular" | "special";
+
   procedure_name: string;
-  office_name: string;
+  office_name: string | null;
 
-  student_name: string;
-  id_number: string;
-  program: string;
-  year_level: number;
-  email: string;
+  student_name: string | null;
+  id_number: string | null;
+  program: string | null;
+  year_level: number | null;
+  email: string | null;
 
-  document_name: string;
+  document_name: string | null;
   reference_code: string;
 
   status: string;
   remarks: string | null;
   days_remaining: number | null;
   created_at: string;
+
+  requester?: {
+    name?: string;
+    contact?: string;
+    email?: string;
+  } | null;
+
+  intended_for?: string | null;
+  receiver?: string | null;
+  description?: string | null;
+
+  requirements?: Array<{
+    id?: string;
+    name: string;
+    status?: string;
+    is_document?: boolean;
+    remarks?: string;
+  }>;
+
+  steps?: Array<{
+    step_number?: number;
+    description: string;
+    status?: string;
+    office_location?: string;
+    reference_link?: string;
+    remarks?: string;
+  }>;
+
+    intended_for_user_id?: string | null;
+    can_update?: boolean;
 };
 
 export default function UserActiveReq() {
@@ -44,15 +76,22 @@ export default function UserActiveReq() {
 
   const { roleId, request, admin_mode } = useLocalSearchParams();
 
-  const isAdmin = roleId === "2";
-
-  // Operational Admin (role 2) can only view requests, never approve/reject.
-  // Treated as view-only until the real role has loaded.
   const me = useMe();
-  const readOnly = isAdmin && (me ? me.role_id === 2 : true);
+
+  const effectiveRoleId = me?.role_id ?? Number(roleId);
+
+  const isOperational = effectiveRoleId === 2;
+
+  const isAdmin = [3, 4, 5, 6].includes(effectiveRoleId);
 
   const [selectedItem, setSelectedItem] = useState<ActiveRequest | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+
+  // Only the intended recipient may update a request.
+  // Fail closed while permission information is unavailable.
+  const readOnly =
+    isOperational ||
+    (isAdmin && selectedItem?.can_update !== true);
 
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,7 +167,14 @@ export default function UserActiveReq() {
   };
 
   const handleUpdateStatus = async () => {
-    if (readOnly) return;
+    if (readOnly) {
+      showMessage(
+        "You are not assigned to process this request.",
+        "error",
+        "Update not allowed"
+      );
+      return;
+    }
 
     if (!selectedItem || !selectedStatus) {
       showMessage("Please choose Approve or Reject before updating.", "error", "Select a status");
@@ -196,14 +242,19 @@ export default function UserActiveReq() {
 
       const grouped = Object.values(
         data.reduce((acc: any, item: ActiveRequest) => {
-          if (!acc[item.procedure_name]) {
-            acc[item.procedure_name] = {
-              procedure: item.procedure_name,
+          const groupName =
+            item.request_type === "special"
+              ? "Special Requests"
+              : item.procedure_name || "Other Requests";
+
+          if (!acc[groupName]) {
+            acc[groupName] = {
+              procedure: groupName,
               requests: [],
             };
           }
 
-          acc[item.procedure_name].requests.push(item);
+          acc[groupName].requests.push(item);
 
           return acc;
         }, {})

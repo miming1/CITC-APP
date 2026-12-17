@@ -145,6 +145,10 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.TokenAuthentication',
     ],
+    'DEFAULT_THROTTLE_RATES': {
+        "guest_tracking": "10/hour",
+        "guest_special_requests": "5/hour",
+    },
 }
 
 # =========================
