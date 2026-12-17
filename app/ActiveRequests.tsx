@@ -60,6 +60,9 @@ type ActiveRequest = {
     reference_link?: string;
     remarks?: string;
   }>;
+
+    intended_for_user_id?: string | null;
+    can_update?: boolean;
 };
 
 export default function UserActiveReq() {
@@ -81,12 +84,14 @@ export default function UserActiveReq() {
 
   const isAdmin = [3, 4, 5, 6].includes(effectiveRoleId);
 
-  // Operational Admin (role 2) can only view requests, never approve/reject.
-  // Treated as view-only until the real role has loaded.
-  const readOnly = isOperational;
-
   const [selectedItem, setSelectedItem] = useState<ActiveRequest | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+
+  // Only the intended recipient may update a request.
+  // Fail closed while permission information is unavailable.
+  const readOnly =
+    isOperational ||
+    (isAdmin && selectedItem?.can_update !== true);
 
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -162,7 +167,14 @@ export default function UserActiveReq() {
   };
 
   const handleUpdateStatus = async () => {
-    if (readOnly) return;
+    if (readOnly) {
+      showMessage(
+        "You are not assigned to process this request.",
+        "error",
+        "Update not allowed"
+      );
+      return;
+    }
 
     if (!selectedItem || !selectedStatus) {
       showMessage("Please choose Approve or Reject before updating.", "error", "Select a status");

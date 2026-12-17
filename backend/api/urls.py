@@ -2,6 +2,8 @@ from django.urls import path
 from . import views, views_otp, special_request_views
 from .views import NotificationListView
 from .views import update_full_process
+from . import views, special_request_views
+from . import permission_views
 
 urlpatterns = [
 
@@ -12,11 +14,12 @@ urlpatterns = [
 
     # ADMIN / ACCOUNTS
     path("admin/statistics/", views.admin_statistics),
-    path("admin/transaction-history/", special_request_views.admin_transaction_history),
+    path("admin/transaction-history/", views.admin_transaction_history, name="admin-transaction-history"),
     path("offices/", views.list_offices),
     path("accounts/", views.list_accounts),
     path("accounts/create/", views.create_account),
     path("accounts/<uuid:user_id>/active/", views.set_account_active),
+    path("special-request/office-accounts/", special_request_views.special_request_office_accounts),
     
     # ACCOUNT DEACTIVATION REQUESTS
     path("deactivation-requests/", views.list_deactivation_requests),
@@ -52,6 +55,8 @@ urlpatterns = [
     path("special-requests/", special_request_views.special_requests),
     path("special-requests/<int:request_id>/", special_request_views.update_special_request),
     path("check-request/", special_request_views.check_request),
+    path("admin/transaction-history/", views.admin_transaction_history, name="admin-transaction-history"),
+    path("admin/transaction-logs/", views.operational_transaction_logs, name="operational-transaction-logs"),
 
     # USER
     path("submission-history/", special_request_views.user_submission_history),
@@ -69,4 +74,6 @@ urlpatterns = [
     path('auth/forgot-password/', views_otp.forgot_password),
     path('auth/verify-otp/', views_otp.verify_reset_otp),
     path('auth/reset-password/', views_otp.reset_password),
+
+    path("accounts/<uuid:user_id>/permissions/", permission_views.account_permissions, name="account-permissions"),
 ]

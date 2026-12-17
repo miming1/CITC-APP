@@ -279,6 +279,7 @@ def _request_payload(req, public=False):
             "request_type": req.request_type or "regular",
             "office_name": office_name,
             "status": status,
+            "remarks": result["remarks"],
             "created_at": req.created_at,
             "description": (
                 data.get("description") if is_special else None
@@ -535,14 +536,53 @@ def special_requests(request):
             ).strip(),
         }
 
-    intended_for = str(
-        payload.get("intended_for", "")
-    ).strip()
+    
+    is_admin_creator = bool(
+        profile and _is_special_admin(profile)
+    )
 
-    receiver = str(
-        payload.get("receiver", "")
-    ).strip()
+    target_account = None
 
+    if is_admin_creator:
+        intended_for_user_id = payload.get("intended_for_user_id")
+
+        if not intended_for_user_id:
+            return Response(
+                {"error": "Please select an account for Intended For."},
+                status=400,
+            )
+
+        target_account = Users.objects.filter(
+            user_id=intended_for_user_id,
+            office_id=profile.office_id,
+            auth_user__is_active=True,
+        ).first()
+
+        if not target_account:
+            return Response(
+                {"error": "The selected account does not belong to your office."},
+                status=400,
+            )
+
+        intended_for_name = (
+            f"{target_account.first_name} {target_account.last_name}"
+        ).strip()
+
+        receiver_name = (
+            f"{profile.first_name} {profile.last_name}"
+        ).strip()
+
+    else:
+        # Preserve existing behavior for students and guests.
+        intended_for_name = str(
+            payload.get("intended_for", "")
+        ).strip()
+
+        receiver_name = str(
+            payload.get("receiver", "")
+        ).strip()
+
+    # Normalize requirements and steps for ALL request creators.
     try:
         requirements = _normalise_items(
             payload.get("requirements", []),
@@ -555,19 +595,28 @@ def special_requests(request):
     except ValueError as exc:
         return Response({"error": str(exc)}, status=400)
 
-    # Do not associate a Special Request with a student or subject account.
-    # Requests.user represents the authenticated creator/submitting account.
-    creator = profile if authenticated else None
+    # Only student submissions are linked to Requests.user.
+    # Admin-created requests must not be linked to the intended recipient.
+    creator = (
+        profile
+        if authenticated and _role(profile) == STUDENT
+        else None
+    )
 
     data = {
         "description": description,
         "requester": requester,
-        "intended_for": intended_for,
-        "receiver": receiver,
+        "intended_for": intended_for_name,
+        "receiver": receiver_name,
         "requirements": requirements,
         "steps": steps,
         "attachments": [],
     }
+
+    # Save both account identities for admin-created requests.
+    if is_admin_creator:
+        data["intended_for_user_id"] = str(target_account.user_id)
+        data["receiver_user_id"] = str(profile.user_id)
 
     with transaction.atomic():
         reference_code = _make_special_reference_code()
@@ -592,7 +641,7 @@ def special_requests(request):
         )
 
         _audit_special_request(
-            actor=creator if creator and _is_special_admin(creator) else None,
+            actor=profile if is_admin_creator else None,
             action="special_request_created",
             req=req,
             after_data={
@@ -602,7 +651,7 @@ def special_requests(request):
                 "requester": requester.get("name"),
             },
             details={
-                "created_by_role": _role(creator),
+                "created_by_role": _role(profile) if profile else None,
                 "guest_submission": not authenticated,
             },
         )
@@ -864,103 +913,116 @@ def track_requests(request):
     return Response([_request_payload(req) for req in qs])
 
 
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def active_requests(request):
     profile = _profile(request)
+
     if not profile:
-        return Response({"error": "Profile not found."}, status=404)
+        return Response(
+            {"error": "Profile not found."},
+            status=404,
+        )
+
     cutoff = timezone.now() - timedelta(days=7)
-    qs = Requests.objects.select_related("procedure", "user", "office").prefetch_related(
-        "requestdocuments_set"
-    ).order_by("-created_at")
+
+    qs = (
+        Requests.objects
+        .select_related("procedure", "user", "office")
+        .prefetch_related("requestdocuments_set")
+        .order_by("-created_at")
+    )
+
+    # Students can only see their own submissions.
     if _role(profile) == STUDENT:
         qs = qs.filter(user=profile)
+
+    # Operational Admin must not see Special Requests.
+    elif _role(profile) == OPERATIONAL:
+        qs = qs.exclude(request_type="special")
+
+    # Other administrators are restricted to their assigned office,
+    # except the Dean, who retains global oversight.
     elif not _global_scope(profile):
         office_docs = ProcedureDocuments.objects.filter(
             office_id=profile.office_id
         ).values_list("document_id", flat=True)
+
         qs = qs.filter(
-            Q(request_type="special", office_id=profile.office_id)
-            | Q(requestdocuments__document_id__in=office_docs)
+            Q(
+                request_type="special",
+                office_id=profile.office_id,
+            )
+            | Q(
+                requestdocuments__document_id__in=office_docs,
+                request_type="regular",
+            )
         ).distinct()
 
     active = []
+
     for req in qs:
+
+        # -----------------------------------------
+        # SPECIAL REQUESTS
+        # -----------------------------------------
         if req.request_type == "special":
+
+            # Only authorized Special Request administrators
+            # may see these submissions.
             if not _can_manage_special(profile):
-                return Response(
-                    {"error": "You are not authorized to manage Special Requests."},
-                    status=403,
-                )
+                continue
 
             if not _can_access_special(profile, req):
-                return Response(
-                    {"error": "This Special Request belongs to another office."},
-                    status=403,
-                )
+                continue
 
-            status_value = str(
-                request.data.get("status", "")
-            ).strip().title()
+            status_value = (req.status or "").strip().lower()
 
-            if status_value not in ("Approved", "Rejected"):
-                return Response(
-                    {"error": "Status must be Approved or Rejected."},
-                    status=400,
-                )
+            if status_value == "pending":
+                active.append(req)
 
-            before_data = {
-                "status": req.status,
-                "remarks": req.remarks,
-            }
+            elif (
+                status_value == "rejected"
+                and req.updated_at
+                and req.updated_at >= cutoff
+            ):
+                active.append(req)
 
-            req.status = status_value
+            continue
 
-            if "remarks" in request.data:
-                req.remarks = request.data.get("remarks")
+        # -----------------------------------------
+        # REGULAR REQUESTS
+        # -----------------------------------------
+        doc = (
+            RequestDocuments.objects
+            .filter(
+                request=req,
+                archived=False,
+            )
+            .order_by("req_doc_id")
+            .first()
+        )
 
-            with transaction.atomic():
-                req.save()
-
-                _audit_special_request(
-                    actor=profile,
-                    action="special_request_status_updated",
-                    req=req,
-                    before_data=before_data,
-                    after_data={
-                        "status": req.status,
-                        "remarks": req.remarks,
-                    },
-                )
-
-                # Notify the original registered creator only.
-                if req.user_id:
-                    Notifications.objects.create(
-                        user=req.user,
-                        request=req,
-                        message=(
-                            f"Your Special Request "
-                            f"'{req.procedure_name_snapshot}' "
-                            f"has been {status_value.lower()}."
-                        ),
-                        is_read=False,
-                    )
-
-            return Response({
-                "message": "Special Request updated successfully.",
-                "request_id": req.request_id,
-                "status": req.status,
-                "remarks": req.remarks,
-            })
         if not doc:
             continue
-        doc_status = (doc.status or "").lower()
-        if doc_status == "pending" or (
-            doc_status == "rejected" and doc.updated_at >= cutoff
+
+        doc_status = (doc.status or "").strip().lower()
+
+        if doc_status == "pending":
+            active.append(req)
+
+        elif (
+            doc_status == "rejected"
+            and doc.updated_at
+            and doc.updated_at >= cutoff
         ):
             active.append(req)
-    return Response([_request_payload(req) for req in active])
+
+    return Response([
+        _request_payload(req)
+        for req in active
+    ])
 
 
 @api_view(["POST"])
@@ -1217,3 +1279,48 @@ def admin_transaction_history(request):
         })
     data.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
     return Response(data)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def special_request_office_accounts(request):
+    profile = _profile(request)
+
+    if not profile or not _can_manage_special(profile):
+        return Response({"error": "Not authorized."}, status=403)
+
+    if not profile.office_id:
+        return Response(
+            {"error": "Your account has no assigned office."},
+            status=400,
+        )
+
+    accounts = (
+        Users.objects
+        .filter(
+            office_id=profile.office_id,
+            auth_user__is_active=True,
+        )
+        .select_related("role")
+        .order_by("first_name", "last_name")
+    )
+
+    return Response({
+        "office": {
+            "office_id": profile.office_id,
+            "office_name": profile.office.office_name,
+        },
+        "receiver": {
+            "user_id": str(profile.user_id),
+            "name": f"{profile.first_name} {profile.last_name}".strip(),
+            "role": profile.role.role_name if profile.role_id else "",
+        },
+        "accounts": [
+            {
+                "user_id": str(account.user_id),
+                "name": f"{account.first_name} {account.last_name}".strip(),
+                "id_number": account.id_number,
+                "role": account.role.role_name if account.role_id else "",
+            }
+            for account in accounts
+        ],
+    })

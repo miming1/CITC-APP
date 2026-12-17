@@ -3,13 +3,13 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
-    useColorScheme,
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useColorScheme,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -34,6 +34,7 @@ type TrackedRequest = {
   request_type: string;
   office_name: string | null;
   status: string;
+  remarks: string | null;
   created_at: string;
   requirements: Requirement[];
   steps: ProcessingStep[];
@@ -330,7 +331,29 @@ export default function CheckRequest() {
             </View>
           </View>
 
-          <View style={styles.statusDivider} />
+          {/* Admin Remarks */}
+          {request.remarks?.trim() ? (
+            <View style={[styles.section, { marginTop: 20 }]}>
+              <Text style={styles.sectionTitle}>Admin Remarks</Text>
+
+              <View style={styles.remarksCard}>
+                <View style={styles.remarksHeader}>
+                  <MaterialIcons
+                    name="chat"
+                    size={20}
+                    color={GOLD}
+                  />
+                  <Text style={styles.remarksLabel}>
+                    MESSAGE FROM THE ADMIN
+                  </Text>
+                </View>
+
+                <Text style={styles.remarksText}>
+                  {request.remarks.trim()}
+                </Text>
+              </View>
+            </View>
+          ) : null}
 
           <Text style={styles.referenceLabel}>TRACKING CODE</Text>
           <Text style={styles.referenceCode}>
@@ -912,6 +935,35 @@ function createStyles(T: typeof LIGHT | typeof DARK) {
       color: NAVY_DEEP,
       fontSize: 14,
       fontWeight: "800",
+    },
+    remarksCard: {
+      backgroundColor: T.card,
+      borderWidth: 1,
+      borderColor: T.border,
+      borderLeftWidth: 4,
+      borderLeftColor: GOLD,
+      borderRadius: 14,
+      padding: 17,
+    },
+
+    remarksHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+      marginBottom: 12,
+    },
+
+    remarksLabel: {
+      color: T.secondary,
+      fontSize: 10,
+      fontWeight: "800",
+      letterSpacing: 1,
+    },
+
+    remarksText: {
+      color: T.text,
+      fontSize: 14,
+      lineHeight: 22,
     },
   });
 }
