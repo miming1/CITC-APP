@@ -23,6 +23,9 @@ import {
   ActivityIndicator
 } from 'react-native';
 
+// How many earlier messages are sent along so the bot understands follow-ups
+const HISTORY_LIMIT = 6;
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Message {
@@ -30,14 +33,16 @@ interface Message {
   text: string;
   sender: 'user' | 'bot';
   timestamp: Date;
+  // true for connection/server errors, so they are not sent back as history
+  isError?: boolean;
 }
 
-// ─── Placeholder seed messages (remove when backend is ready) ─────────────────
+// ─── Seed message ─────────────────────────────────────────────────────────────
 
 const SEED_MESSAGES: Message[] = [
   {
     id: '1',
-    text: 'Hello! I can help you find information about university processes and requirements. What do you need help with?',
+    text: "Good day! I'm your USTP-CDO office secretary assistant. I can explain procedures and requirements, prepare a checklist, or draft a request letter. How may I help you today?",
     sender: 'bot',
     timestamp: new Date(),
   },
@@ -119,6 +124,13 @@ async function handleSend() {
 
   if (!text || isLoading) return;
 
+  // The last few real messages (before this one). The welcome message and
+  // error messages are left out because they are not part of the conversation.
+  const history = messages
+    .filter((m) => m.id !== '1' && !m.isError)
+    .slice(-HISTORY_LIMIT)
+    .map((m) => ({ sender: m.sender, text: m.text }));
+
   const userMsg: Message = {
     id: Date.now().toString(),
     text,
@@ -131,7 +143,7 @@ async function handleSend() {
   setIsLoading(true);
 
   try {
-    const token = getStoredToken();
+    const token = await getStoredToken();
 
     if (!token) {
       throw new Error('Your session has expired. Please log in again.');
@@ -143,7 +155,7 @@ async function handleSend() {
         'Content-Type': 'application/json',
         Authorization: `Token ${token}`,
       },
-      body: JSON.stringify({ question: text }),
+      body: JSON.stringify({ question: text, history }),
     });
 
     const data = await response.json();
@@ -169,6 +181,7 @@ async function handleSend() {
         : 'Something went wrong. Please try again.',
       sender: 'bot',
       timestamp: new Date(),
+      isError: true,
     };
 
     setMessages((prev) => [...prev, errorMsg]);
@@ -228,6 +241,7 @@ async function handleSend() {
             onChangeText={setInput}
             onSubmitEditing={handleSend}
             returnKeyType="send"
+            multiline
           />
 
 <TouchableOpacity

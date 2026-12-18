@@ -1,4 +1,3 @@
-
 import requests
 
 from rest_framework.decorators import api_view, permission_classes
@@ -15,6 +14,10 @@ def chatbot_ask(request):
 
     question = request.data.get("question", "").strip()
 
+    # Recent messages from the app, so the bot understands follow-ups
+    # such as "how long is it?" or "yes".
+    history = request.data.get("history", [])
+
     if not question:
         return Response(
             {"error": "Please enter a question."},
@@ -22,7 +25,7 @@ def chatbot_ask(request):
         )
 
     try:
-        result = ask_question(question)
+        result = ask_question(question, history)
 
         return Response(
             {

@@ -32,6 +32,12 @@ PDF_DOCUMENTS = [
         "source_key": "it_dept_interview"
     },
 
+    {
+        "path": "InfoSource/05132026-USTP SYSTEM - ACADEMIC CALENDARS AY 2026-2027 CN 26-O-4428.pdf",
+        "name": "Academic Calendars 2026-2027",
+        "source_key": "academic_calendars_2026_2027"
+    },
+
     # follow format above when adding new docs, creation of source_key will be done by me and should be unique.
      #rules for srcKy creation:
        # Use lowercase letters.
