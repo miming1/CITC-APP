@@ -27,6 +27,15 @@ import PopularProcesses from "../components/User Components/ProcedureCard";
 
 import { getToken } from "../lib/auth";
 
+// ─────────────────────────────────────────────────────────────
+// WHERE THE SPECIAL REQUEST ENTRY POINT SHOWS. CHANGE THIS ONE LINE:
+//   "procedures" -> end of the procedures list (left column)   [recommended]
+//   "faq"        -> end of the question categories (right column)
+//   "banner"     -> slim full-width banner under Quick Actions
+// ─────────────────────────────────────────────────────────────
+type Placement = "procedures" | "faq" | "banner";
+const SPECIAL_REQUEST_PLACEMENT: Placement = "procedures";
+
 interface FAQCategory {
   id: string;
   category_name: string;
@@ -267,6 +276,102 @@ export default function UserDashboard() {
     </View>
   );
 
+  const iconColor = isDark ? "#F0ABFC" : "#A21CAF";
+
+  // ── Special request entry point (used by all three placements) ──
+  const renderSpecialRequest = (variant: "card" | "banner") => {
+    const tileBg = (hovered: boolean) =>
+      hovered
+        ? isDark
+          ? "#3B0A45"
+          : "#FDF4FF"
+        : isDark
+        ? "#2E0A38"
+        : "#FEF9FF";
+
+    if (variant === "banner") {
+      return (
+        <View style={styles.sectionPad}>
+          <Pressable
+            onPress={() => go("/UserSpecialRequest")}
+            accessibilityRole="button"
+            accessibilityLabel="Can't find your procedure? Submit a special request"
+            style={(state: any) => [
+              styles.banner,
+              webHover,
+              {
+                backgroundColor: tileBg(!!state.hovered),
+                borderColor: state.hovered ? "#EBA937" : colors.border,
+                opacity: state.pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <MaterialIcons name="assignment-late" size={22} color={iconColor} />
+            <Text
+              style={[styles.bannerText, { color: textPri }]}
+              numberOfLines={2}
+            >
+              Can't find your procedure?{" "}
+              <Text style={{ color: textSec, fontWeight: "400" }}>
+                Submit a special request.
+              </Text>
+            </Text>
+            <View style={styles.bannerBtn}>
+              <Text style={styles.bannerBtnText}>Submit</Text>
+              <MaterialIcons name="arrow-forward" size={16} color="#141A73" />
+            </View>
+          </Pressable>
+        </View>
+      );
+    }
+
+    // "card": sits at the end of a list column, same width as the cards above it
+    return (
+      <View style={styles.listFooter}>
+        <SectionTitle
+          label="Special Requests"
+          accent={colors.tint}
+          sub="Submit a request that is not covered by the standard procedures."
+        />
+        <Pressable
+          onPress={() => go("/UserSpecialRequest")}
+          accessibilityRole="button"
+          accessibilityLabel="Submit a Special Request"
+          style={(state: any) => [
+            styles.specialRequestTile,
+            webHover,
+            {
+              backgroundColor: tileBg(!!state.hovered),
+              borderColor: state.hovered ? "#EBA937" : colors.border,
+              opacity: state.pressed ? 0.85 : 1,
+            },
+            state.hovered && tileHover,
+          ]}
+        >
+          <View
+            style={[
+              styles.specialRequestIcon,
+              { backgroundColor: isDark ? "#701A75" : "#FAE8FF" },
+            ]}
+          >
+            <MaterialIcons name="assignment-late" size={24} color={iconColor} />
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.specialRequestTitle, { color: textPri }]}>
+              Submit Special Request
+            </Text>
+            <Text style={[styles.specialRequestSubtitle, { color: textSec }]}>
+              Request assistance for something outside the listed procedures.
+            </Text>
+          </View>
+
+          <MaterialIcons name="chevron-right" size={24} color={iconColor} />
+        </Pressable>
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: bg }]}>
       <Header title="Welcome!" showBack={false} roleId={1} showGreeting />
@@ -277,27 +382,27 @@ export default function UserDashboard() {
         showsVerticalScrollIndicator={true}
       >
         <View style={[styles.container, isDesktop && styles.desktopContainer]}>
-          {/* SEARCH */}
-          <SearchBar
-            placeholder="Search procedures or FAQs..."
-            onSearch={() => {
-              router.push({
-                pathname: "/SearchResults",
-                params: { query: search, roleId: 1 },
-              });
-            }}
-            onChangeText={setSearch}
-          />
-
-          {/* INTRO: tells the student what this page is for */}
+          {/* HERO: greeting first, search right under it (same as admin) */}
           <View style={styles.intro}>
             <Text style={[styles.introTitle, { color: textPri }]}>
               What do you need help with today?
             </Text>
             <Text style={[styles.introSub, { color: textSec }]}>
-              Pick a shortcut below, or search above to find a procedure or an
-              answer.
+              Search for a procedure or an answer, or pick a shortcut below.
             </Text>
+          </View>
+
+          <View style={styles.searchWrap}>
+            <SearchBar
+              placeholder="Search Procedures or FAQs"
+              onSearch={() => {
+                router.push({
+                  pathname: "/SearchResults",
+                  params: { query: search, roleId: 1 },
+                });
+              }}
+              onChangeText={setSearch}
+            />
           </View>
 
           {/* QUICK ACTIONS */}
@@ -359,6 +464,9 @@ export default function UserDashboard() {
             </View>
           </View>
 
+          {/* OPTION "banner": slim banner under Quick Actions */}
+          {SPECIAL_REQUEST_PLACEMENT === "banner" && renderSpecialRequest("banner")}
+
           {/* HOW IT WORKS */}
           <View style={styles.sectionPad}>
             <SectionTitle
@@ -399,7 +507,7 @@ export default function UserDashboard() {
             <View style={styles.loading}>
               <ActivityIndicator size="large" color={colors.tint2} />
               <Text style={{ color: textSec, marginTop: 10 }}>
-                Loading procedures and FAQs…
+                Loading Procedures and FAQs
               </Text>
             </View>
           ) : (
@@ -420,6 +528,9 @@ export default function UserDashboard() {
                     });
                   }}
                 />
+                {/* OPTION "procedures": end of the procedures list */}
+                {SPECIAL_REQUEST_PLACEMENT === "procedures" &&
+                  renderSpecialRequest("card")}
               </View>
 
               <View style={isDesktop ? styles.col : undefined}>
@@ -442,68 +553,12 @@ export default function UserDashboard() {
                     });
                   }}
                 />
+                {/* OPTION "faq": end of the question categories */}
+                {SPECIAL_REQUEST_PLACEMENT === "faq" &&
+                  renderSpecialRequest("card")}
               </View>
             </View>
           )}
-          {/* SPECIAL REQUESTS: separate section, matching the admin dashboard */}
-          <View style={styles.sectionPad}>
-            <SectionTitle
-              label="Special Requests"
-              accent={colors.tint}
-              sub="Submit a request that is not covered by the standard procedures."
-            />
-
-            <Pressable
-              onPress={() => go("/UserSpecialRequest")}
-              accessibilityRole="button"
-              accessibilityLabel="Submit a Special Request"
-              style={(state: any) => [
-                styles.specialRequestTile,
-                webHover,
-                {
-                  backgroundColor: state.hovered
-                    ? isDark
-                      ? "#2A2150"
-                      : "#F3EEFF"
-                    : isDark
-                    ? "#241D40"
-                    : "#F8F5FF",
-                  borderColor: state.hovered ? "#EBA937" : colors.border,
-                  opacity: state.pressed ? 0.85 : 1,
-                },
-                state.hovered && tileHover,
-              ]}
-            >
-              <View
-                style={[
-                  styles.specialRequestIcon,
-                  { backgroundColor: isDark ? "#3B2F73" : "#DDD1FF" },
-                ]}
-              >
-                <MaterialIcons
-                  name="assignment-late"
-                  size={24}
-                  color={isDark ? "#C4B5FD" : "#422780"}
-                />
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.specialRequestTitle, { color: textPri }]}>
-                  Submit Special Request
-                </Text>
-
-                <Text style={[styles.specialRequestSubtitle, { color: textSec }]}>
-                  Request assistance for something outside the listed procedures.
-                </Text>
-              </View>
-
-              <MaterialIcons
-                name="chevron-right"
-                size={24}
-                color={isDark ? "#C4B5FD" : "#422780"}
-              />
-            </Pressable>
-          </View>
         </View>
       </ScrollView>
 
@@ -522,7 +577,7 @@ const styles = StyleSheet.create({
   },
   container: {
     width: "100%",
-    marginTop: 20,
+    marginTop: 16,
   },
   desktopContainer: {
     width: "95%",
@@ -536,13 +591,28 @@ const styles = StyleSheet.create({
     paddingBottom: 160,
   },
 
-  // ── Intro ──
+  // ── Hero (matches admin dashboard) ──
   intro: {
     paddingHorizontal: 16,
-    marginTop: 18,
+    marginTop: 8,
+    marginBottom: 16,
+    alignItems: "center",
   },
-  introTitle: { fontSize: 22, fontWeight: "800" },
-  introSub: { fontSize: 14, lineHeight: 20, marginTop: 4 },
+  introTitle: { fontSize: 22, fontWeight: "800", textAlign: "center" },
+  introSub: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+    textAlign: "center",
+  },
+  searchWrap: {
+    width: "100%",
+    maxWidth: 672, // 640 bar + 16 padding each side
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    // Keeps the suggestion dropdown above the content below it.
+    zIndex: 20,
+  },
 
   // ── Section headings (match Process page) ──
   sectionPad: {
@@ -635,7 +705,12 @@ const styles = StyleSheet.create({
   col: {
     flex: 1,
   },
-  // ── Special Requests ──
+
+  // ── Special request: card at the end of a list column ──
+  listFooter: {
+    paddingHorizontal: 16, // same side padding as the cards above, so edges line up
+    marginTop: 26,
+  },
   specialRequestTile: {
     width: "100%",
     flexDirection: "row",
@@ -645,7 +720,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
   },
-
   specialRequestIcon: {
     width: 46,
     height: 46,
@@ -653,15 +727,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
   specialRequestTitle: {
     fontSize: 15,
     fontWeight: "700",
   },
-
   specialRequestSubtitle: {
     fontSize: 12,
     lineHeight: 17,
     marginTop: 3,
   },
+
+  // ── Special request: slim banner ──
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  bannerText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  bannerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#EBA937",
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  bannerBtnText: { color: "#141A73", fontSize: 13, fontWeight: "800" },
 });
