@@ -62,6 +62,11 @@ export default function FloatingButtons({
 
   const isFAQTab = activeTab === "faq";
 
+  // Light mode: navy buttons with white icons.
+  // Dark mode: gold buttons with dark icons (navy would vanish on a dark page).
+  const buttonColor = colorScheme === "light" ? theme.tint : theme.tint2;
+  const iconColor = colorScheme === "light" ? "#FFFFFF" : "#111827";
+
   // =========================================================
   // DEAN ADMIN MODE
   // Role ID: 3
@@ -84,7 +89,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint2 },
+              { backgroundColor: buttonColor },
             ]}
             onPress={onAddFAQPress}
             activeOpacity={0.85}
@@ -93,7 +98,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name="quiz"
               size={28}
-              color="#111827"
+              color={iconColor}
             />
           </TouchableOpacity>
         </View>
@@ -107,7 +112,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint2 },
+              { backgroundColor: buttonColor },
             ]}
             onPress={onAddProcedurePress}
             activeOpacity={0.85}
@@ -116,7 +121,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name="post-add"
               size={28}
-              color="#111827"
+              color={iconColor}
             />
           </TouchableOpacity>
         </View>
@@ -141,7 +146,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint2 },
+              { backgroundColor: buttonColor },
             ]}
             onPress={onAdminPress}
             activeOpacity={0.85}
@@ -149,7 +154,7 @@ export default function FloatingButtons({
             <MaterialIcons
               name={adminIcon}
               size={28}
-              color="#111827"
+              color={iconColor}
             />
           </TouchableOpacity>
         </View>
@@ -186,7 +191,7 @@ export default function FloatingButtons({
           <TouchableOpacity
             style={[
               styles.button,
-              { backgroundColor: theme.tint2 },
+              { backgroundColor: buttonColor },
             ]}
             onPress={handleChatbotPress}
             activeOpacity={0.85}
@@ -194,7 +199,7 @@ export default function FloatingButtons({
             <MaterialCommunityIcons
               name="robot-outline"
               size={30}
-              color="#111827"
+              color={iconColor}
             />
           </TouchableOpacity>
         </View>
@@ -217,7 +222,7 @@ export default function FloatingButtons({
         <TouchableOpacity
           style={[
             styles.button,
-            { backgroundColor: theme.tint2 },
+            { backgroundColor: buttonColor },
           ]}
           onPress={handleChatbotPress}
           activeOpacity={0.85}
@@ -225,7 +230,7 @@ export default function FloatingButtons({
           <MaterialCommunityIcons
             name="robot-outline"
             size={30}
-            color="#111827"
+            color={iconColor}
           />
         </TouchableOpacity>
       </View>
@@ -239,7 +244,7 @@ export default function FloatingButtons({
         <TouchableOpacity
           style={[
             styles.button,
-            { backgroundColor: theme.tint2 },
+            { backgroundColor: buttonColor },
           ]}
           onPress={onTrackPress}
           activeOpacity={0.85}
@@ -248,7 +253,7 @@ export default function FloatingButtons({
           <MaterialIcons
             name="description"
             size={26}
-            color="#111827"
+            color={iconColor}
           />
         </TouchableOpacity>
       </View>

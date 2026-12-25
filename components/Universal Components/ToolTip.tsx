@@ -77,7 +77,10 @@ export default function Tooltip({
         style={[
           styles.accent,
           {
-            backgroundColor: colors.tint,
+            backgroundColor:
+              colorScheme === "light"
+                ? colors.tint
+                : colors.tint2,
           },
         ]}
       />

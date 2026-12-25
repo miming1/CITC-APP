@@ -1,4 +1,3 @@
-
 import { MaterialIcons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
@@ -431,15 +430,39 @@ export default function AdminDashboard() {
       icon="manage-accounts"
       title="Manage Accounts"
       subtitle="Create and manage users"
-      accent={isDark ? "#C4B5FD" : "#422780"}
-      iconBg={isDark ? "#3B2F73" : "#DDD1FF"}
-      bg={isDark ? "#2A2150" : "#F3EEFF"}
+      accent={isDark ? "#C4B5FD" : "#6D28D9"}
+      iconBg={isDark ? "#4C1D95" : "#EDE9FE"}
+      bg={isDark ? "#231545" : "#F5F3FF"}
       border={colors.border}
       text={colors.text}
       sub={colors.icon}
       onPress={() => router.push("/ManageAccounts")}
     />
   );
+
+  // Special requests now live in the Quick Actions row (Dean, Chairperson, Staff, Faculty)
+  const specialRequestsTile = (
+    <ActionTile
+      icon="assignment-late"
+      title="Special Requests"
+      subtitle="Create, review, and update"
+      accent={isDark ? "#F0ABFC" : "#A21CAF"}
+      iconBg={isDark ? "#701A75" : "#FAE8FF"}
+      bg={isDark ? "#3B0A45" : "#FDF4FF"}
+      border={colors.border}
+      text={colors.text}
+      sub={colors.icon}
+      onPress={() => router.push("/AdminSpecialRequest")}
+    />
+  );
+
+  const showManageAccountsTile = role !== 2 && canManageAccounts(role);
+  const showQuickActions =
+    canScan(role) || showManageAccountsTile || canManageSpecialRequests;
+
+  const quickActionsSub = canScan(role)
+    ? "Scan or look up a document code, or manage special requests."
+    : "Manage accounts and special requests.";
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -481,78 +504,79 @@ export default function AdminDashboard() {
           </View>
 
           {/* QUICK ACTIONS: equal-size tiles */}
-          {(canScan(role) || (role !== 2 && canManageAccounts(role))) && (
+          {showQuickActions && (
             <View style={styles.section}>
-            <SectionTitle label="Quick Actions" accent={colors.tint} sub="Scan or look up a document code." />
-            <View style={styles.tileRow}>
-              {canScan(role) && (
-                <>
-                  <ActionTile
-                    icon="qr-code-scanner"
-                    title="Scan QR"
-                    subtitle="Scan document code"
-                    accent={isDark ? "#93C5FD" : NAVY}
-                    iconBg={isDark ? "#1E3A8A" : "#DBEAFE"}
-                    bg={isDark ? "#172554" : "#EFF6FF"}
-                    border={colors.border}
-                    text={colors.text}
-                    sub={colors.icon}
-                    onPress={() => setShowQRModal(true)}
-                  />
-                  <ActionTile
-                    icon="keyboard"
-                    title="Manual Entry"
-                    subtitle="Enter tracking code"
-                    accent={GOLD}
-                    iconBg={isDark ? "#854D0E" : "#FEF3C7"}
-                    bg={isDark ? "#422E08" : "#FEF9E7"}
-                    border={colors.border}
-                    text={colors.text}
-                    sub={colors.icon}
-                    onPress={() => setShowManualModal(true)}
-                  />
-                </>
-              )}
-              {role !== 2 && canManageAccounts(role) && manageAccountsTile}
-            </View>
+              <SectionTitle label="Quick Actions" accent={colors.tint} sub={quickActionsSub} />
+              <View style={styles.tileRow}>
+                {canScan(role) && (
+                  <>
+                    <ActionTile
+                      icon="qr-code-scanner"
+                      title="Scan QR"
+                      subtitle="Scan document code"
+                      accent={isDark ? "#93C5FD" : NAVY}
+                      iconBg={isDark ? "#1E3A8A" : "#DBEAFE"}
+                      bg={isDark ? "#172554" : "#EFF6FF"}
+                      border={colors.border}
+                      text={colors.text}
+                      sub={colors.icon}
+                      onPress={() => setShowQRModal(true)}
+                    />
+                    <ActionTile
+                      icon="keyboard"
+                      title="Manual Entry"
+                      subtitle="Enter tracking code"
+                      accent={GOLD}
+                      iconBg={isDark ? "#854D0E" : "#FEF3C7"}
+                      bg={isDark ? "#422E08" : "#FEF9E7"}
+                      border={colors.border}
+                      text={colors.text}
+                      sub={colors.icon}
+                      onPress={() => setShowManualModal(true)}
+                    />
+                  </>
+                )}
+                {showManageAccountsTile && manageAccountsTile}
+                {canManageSpecialRequests && specialRequestsTile}
+              </View>
             </View>
           )}
 
           {/* STATISTICS: overview tiles (large counts, hover + click through) */}
           <View style={styles.section}>
-          <SectionTitle label="Overview" accent={colors.tint2} sub="A quick look at what is in the system." />
-          <View style={styles.tileRow}>
-            <StatTile
-              icon="description"
-              label="Procedures"
-              value={stats.procedures}
-              accent={isDark ? "#93C5FD" : NAVY}
-              bg={colors.background}
-              border={colors.border}
-              sub={colors.icon}
-              onPress={() => router.push({ pathname: "/ProcedurePage", params: { roleId: "2" } })}
-            />
-            <StatTile
-              icon="help-outline"
-              label="FAQs"
-              value={stats.faqs}
-              accent={GOLD}
-              bg={colors.background}
-              border={colors.border}
-              sub={colors.icon}
-              onPress={() => router.push({ pathname: "/FAQPage", params: { roleId: "2" } })}
-            />
-            <StatTile
-              icon="assignment"
-              label="Requests"
-              value={stats.requests}
-              accent={isDark ? "#93C5FD" : NAVY}
-              bg={colors.background}
-              border={colors.border}
-              sub={colors.icon}
-              onPress={() => router.push({ pathname: "/ActiveRequests", params: { roleId: "2" } })}
-            />
-          </View>
+            <SectionTitle label="Overview" accent={colors.tint2} sub="A quick look at what is in the system." />
+            <View style={styles.tileRow}>
+              <StatTile
+                icon="description"
+                label="Procedures"
+                value={stats.procedures}
+                accent={isDark ? "#93C5FD" : NAVY}
+                bg={colors.background}
+                border={colors.border}
+                sub={colors.icon}
+                onPress={() => router.push({ pathname: "/ProcedurePage", params: { roleId: "2" } })}
+              />
+              <StatTile
+                icon="help-outline"
+                label="FAQs"
+                value={stats.faqs}
+                accent={GOLD}
+                bg={colors.background}
+                border={colors.border}
+                sub={colors.icon}
+                onPress={() => router.push({ pathname: "/FAQPage", params: { roleId: "2" } })}
+              />
+              <StatTile
+                icon="assignment"
+                label="Requests"
+                value={stats.requests}
+                accent={isDark ? "#93C5FD" : NAVY}
+                bg={colors.background}
+                border={colors.border}
+                sub={colors.icon}
+                onPress={() => router.push({ pathname: "/ActiveRequests", params: { roleId: "2" } })}
+              />
+            </View>
           </View>
 
           {/* ACCOUNTS + OFFICE ACTIVITY (Operational Admin) */}
@@ -570,7 +594,6 @@ export default function AdminDashboard() {
                   canManageAccounts(role)
                     ? {
                         label: "Manage Accounts",
-                        
                         icon: "manage-accounts",
                         onPress: () => router.push("/ManageAccounts"),
                       }
@@ -578,42 +601,42 @@ export default function AdminDashboard() {
                 }
               />
               {accountChips.length > 0 && (
-              <View style={styles.chipGrid}>
-                {accountChips.map((c: any) => (
-                  <HoverBox
-                    key={c.label}
-                    style={styles.accountChip}
-                    bg={colors.background}
-                    border={colors.border}
-                  >
-                    <View
-                      style={[
-                        styles.accountIcon,
-                        {
-                          backgroundColor:
-                            c.tone === "gold"
-                              ? isDark ? "#3A2C12" : "#FEF3C7"
-                              : isDark ? "#172554" : "#DBEAFE",
-                        },
-                      ]}
+                <View style={styles.chipGrid}>
+                  {accountChips.map((c: any) => (
+                    <HoverBox
+                      key={c.label}
+                      style={styles.accountChip}
+                      bg={colors.background}
+                      border={colors.border}
                     >
-                      <MaterialIcons
-                        name={c.icon}
-                        size={22}
-                        color={c.tone === "gold" ? GOLD : isDark ? "#93C5FD" : NAVY}
-                      />
-                    </View>
-                    <View>
-                      <Text style={[styles.accountValue, { color: colors.text }]}>
-                        {c.value ?? 0}
-                      </Text>
-                      <Text style={{ color: colors.icon, fontSize: 12, fontWeight: "600" }}>
-                        {c.label}
-                      </Text>
-                    </View>
-                  </HoverBox>
-                ))}
-              </View>
+                      <View
+                        style={[
+                          styles.accountIcon,
+                          {
+                            backgroundColor:
+                              c.tone === "gold"
+                                ? isDark ? "#3A2C12" : "#FEF3C7"
+                                : isDark ? "#172554" : "#DBEAFE",
+                          },
+                        ]}
+                      >
+                        <MaterialIcons
+                          name={c.icon}
+                          size={22}
+                          color={c.tone === "gold" ? GOLD : isDark ? "#93C5FD" : NAVY}
+                        />
+                      </View>
+                      <View>
+                        <Text style={[styles.accountValue, { color: colors.text }]}>
+                          {c.value ?? 0}
+                        </Text>
+                        <Text style={{ color: colors.icon, fontSize: 12, fontWeight: "600" }}>
+                          {c.label}
+                        </Text>
+                      </View>
+                    </HoverBox>
+                  ))}
+                </View>
               )}
 
               {(stats.offices ?? []).length > 0 && (
@@ -645,33 +668,6 @@ export default function AdminDashboard() {
             <View style={styles.column}>{proceduresBlock}</View>
             <View style={styles.column}>{faqBlock}</View>
           </View>
-                    
-          
-          {/* SPECIAL REQUESTS: Dean, Chairperson, Staff, and Faculty only */}
-          {canManageSpecialRequests && (
-            <View style={styles.section}>
-              <SectionTitle
-                label="Special Requests"
-                accent={colors.tint}
-                sub="Create and manage custom academic requests outside the standard procedures."
-              />
-
-              <View style={styles.tileRow}>
-                <ActionTile
-                  icon="assignment"
-                  title="Manage Special Requests"
-                  subtitle="Create, review, and update special requests"
-                  accent={isDark ? "#C4B5FD" : "#422780"}
-                  iconBg={isDark ? "#3B2F73" : "#DDD1FF"}
-                  bg={isDark ? "#2A2150" : "#F3EEFF"}
-                  border={colors.border}
-                  text={colors.text}
-                  sub={colors.icon}
-                  onPress={() => router.push("/AdminSpecialRequest")}
-                />
-              </View>
-            </View>
-          )}
         </View>
       </ScrollView>
 
