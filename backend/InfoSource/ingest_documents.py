@@ -32,17 +32,35 @@ PDF_DOCUMENTS = [
         "source_key": "it_dept_interview"
     },
 
-    {
-        "path": "InfoSource/05132026-USTP SYSTEM - ACADEMIC CALENDARS AY 2026-2027 CN 26-O-4428.pdf",
-        "name": "Academic Calendars 2026-2027",
-        "source_key": "academic_calendars_2026_2027"
-    },
-
     # follow format above when adding new docs, creation of source_key will be done by me and should be unique.
      #rules for srcKy creation:
        # Use lowercase letters.
         # Replace spaces with underscores (_).
          # Avoid special characters.
+]
+
+
+# Plain text files where EVERY LINE is one self-contained fact.
+# Each line becomes its own searchable record (good for calendars and lists
+# where PDF text extraction scrambles the table).
+#
+# IMPORTANT: the calendar's source_key must match CALENDAR_SOURCE_KEY
+# in backend/api/rag_service.py.
+
+TEXT_DOCUMENTS = [
+    {
+        "path": "InfoSource/academic_calendar_2026_2027.txt",
+        "name": "USTP Academic Calendar AY 2026-2027",
+        "source_key": "ustp_academic_calendar_2026_2027"
+    },
+]
+
+
+# Source keys that no longer exist in the lists above, but whose old records
+# are still inside ChromaDB. Listed keys are deleted every time this script runs.
+# Example: the key you used when you added the calendar as a PDF.
+REMOVE_SOURCE_KEYS = [
+    # "your_old_calendar_pdf_key",
 ]
 
 
@@ -179,7 +197,31 @@ def create_embedding(text):
 
 
 # ==========================================
-# 7. INGEST DOCUMENTS
+# 7. SAVE RECORDS (shared by every source type)
+# ==========================================
+
+def store_records(collection, source_key, ids, documents, embeddings, metadatas):
+    # Replace previous records for this source.
+    # Other sources in the collection remain untouched.
+    collection.delete(
+        where={"source_key": source_key}
+    )
+
+    # Store records in batches.
+    for start in range(0, len(ids), BATCH_SIZE):
+
+        end = start + BATCH_SIZE
+
+        collection.add(
+            ids=ids[start:end],
+            documents=documents[start:end],
+            embeddings=embeddings[start:end],
+            metadatas=metadatas[start:end]
+        )
+
+
+# ==========================================
+# 8. INGEST PDF DOCUMENTS
 # ==========================================
 
 def ingest_document(collection, document_info):
@@ -244,23 +286,14 @@ def ingest_document(collection, document_info):
 
         print(f"Processed page {page_number}/{len(reader.pages)}")
 
-    # Replace previous records for this document.
-    # Other documents in the collection remain untouched.
-    collection.delete(
-        where={"source_key": source_key}
+    store_records(
+        collection,
+        source_key,
+        all_ids,
+        all_documents,
+        all_embeddings,
+        all_metadatas
     )
-
-    # Store records in batches.
-    for start in range(0, len(all_ids), BATCH_SIZE):
-
-        end = start + BATCH_SIZE
-
-        collection.add(
-            ids=all_ids[start:end],
-            documents=all_documents[start:end],
-            embeddings=all_embeddings[start:end],
-            metadatas=all_metadatas[start:end]
-        )
 
     print(f"Completed: {source_name}")
     print(f"Chunks stored: {len(all_ids)}")
@@ -269,7 +302,66 @@ def ingest_document(collection, document_info):
 
 
 # ==========================================
-# 8. MAIN FUNCTION
+# 9. INGEST TEXT FILES (one line = one record)
+# ==========================================
+
+def ingest_text_document(collection, document_info):
+
+    text_path = Path(document_info["path"])
+
+    source_name = document_info["name"]
+    source_key = document_info["source_key"]
+
+    if not text_path.exists():
+        print(f"\nFile not found: {text_path}")
+        return 0
+
+    print(f"\nProcessing: {source_name}")
+
+    lines = [
+        clean_text(line)
+        for line in text_path.read_text(encoding="utf-8").splitlines()
+    ]
+    lines = [line for line in lines if line]
+
+    print(f"Lines: {len(lines)}")
+
+    all_ids = []
+    all_documents = []
+    all_embeddings = []
+    all_metadatas = []
+
+    for line_number, line in enumerate(lines, start=1):
+
+        all_ids.append(f"{source_key}_line_{line_number}")
+        all_documents.append(line)
+        all_embeddings.append(create_embedding(line))
+
+        all_metadatas.append({
+            "source": source_name,
+            "source_key": source_key,
+            "filename": text_path.name,
+            "page": 1,
+            "chunk": line_number
+        })
+
+    store_records(
+        collection,
+        source_key,
+        all_ids,
+        all_documents,
+        all_embeddings,
+        all_metadatas
+    )
+
+    print(f"Completed: {source_name}")
+    print(f"Records stored: {len(all_ids)}")
+
+    return len(all_ids)
+
+
+# ==========================================
+# 10. MAIN FUNCTION
 # ==========================================
 
 def main():
@@ -285,16 +377,26 @@ def main():
     print("CITC-APP Document Ingestion")
     print("--------------------------------")
 
+    # Clean out sources that were removed from the lists above.
+    for old_key in REMOVE_SOURCE_KEYS:
+        collection.delete(where={"source_key": old_key})
+        print(f"Removed old records: {old_key}")
+
     total_processed = 0
 
     for document_info in PDF_DOCUMENTS:
 
-        processed = ingest_document(
+        total_processed += ingest_document(
             collection,
             document_info
         )
 
-        total_processed += processed
+    for document_info in TEXT_DOCUMENTS:
+
+        total_processed += ingest_text_document(
+            collection,
+            document_info
+        )
 
     print("\n--------------------------------")
     print("DOCUMENT INGESTION COMPLETED")

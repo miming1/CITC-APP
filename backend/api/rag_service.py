@@ -36,6 +36,7 @@ MAX_PASSAGES = {
     "requirements": 5,
     "procedure": 6,
     "draft": 4,
+    "calendar": 10,
     "general": 4,
 }
 
@@ -45,6 +46,7 @@ FOCUS_AFTER_BY_INTENT = {
     "requirements": 900,
     "procedure": 1000,
     "draft": 900,
+    "calendar": 600,
     "general": 800,
 }
 
@@ -67,6 +69,10 @@ OFFICIAL_SOURCE = "USTP Student Handbook 2023"
 # If the student replies "yes", we know they want the steps.
 OFFER_TEXT = "Shall I walk you through the steps?"
 OFFER_MARKER = OFFER_TEXT
+
+# Source key of the academic calendar text file.
+# Must match the "source_key" in TEXT_DOCUMENTS inside ingest_documents.py.
+CALENDAR_SOURCE_KEY = "ustp_academic_calendar_2026_2027"
 
 
 # ==========================================
@@ -133,6 +139,8 @@ SCOPE_TERMS = {
     "calendar", "schedule", "exam", "exams", "examination", "petition",
     "class", "classes", "curriculum", "degree", "admission", "admissions",
     "tcm", "ds", "cs",
+    "midterm", "midterms", "finals", "prelim", "prelims", "intramurals",
+    "commencement", "holiday", "holidays", "break", "petitioned",
 }
 
 INJECTION_RE = re.compile(
@@ -270,6 +278,25 @@ DEFINITION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Date / schedule questions ("when is the enrollment period?").
+# Both must match: a date-style phrase AND a calendar word, so that
+# "when do I submit the LOA form?" is still treated as a procedure question.
+CALENDAR_INTENT_RE = re.compile(
+    r"^\s*when\b|\bwhat\s+(?:date|day|month)\b|\bcalendar\b|\bschedule\b|"
+    r"\bdeadlines?\b|\bholidays?\b|\bno\s+classes\b|\bclass\s+(?:start|opening)\b|"
+    r"\bstart\s+of\s+classes\b|\bclasses\s+(?:start|begin|resume)\b|"
+    r"\b(?:semester|term)\s+(?:start|end|begin)s?\b",
+    re.IGNORECASE,
+)
+
+CALENDAR_WORDS_RE = re.compile(
+    r"\b(?:enrol+ment|semester|sem|classes|class|exam\w*|midterms?|finals?|"
+    r"prelims?|pre-?final|holiday|break|graduation|petition\w*|add(?:ing)?|"
+    r"drop(?:ping)?|calendar|schedule|intramurals|commencement|admission|"
+    r"dean'?s\s+list\w*|grades|term|mid-?year|orientation|registration)\b",
+    re.IGNORECASE,
+)
+
 # Intents answered instantly without searching the documents.
 CANNED_INTENTS = {"greeting", "thanks", "goodbye", "identity", "date"}
 
@@ -327,6 +354,10 @@ def classify_intent(question):
 
     if DRAFT_RE.search(q):
         return "draft"
+
+    if CALENDAR_INTENT_RE.search(q) and CALENDAR_WORDS_RE.search(q):
+        return "calendar"
+
     if REQUIREMENTS_RE.search(q):
         return "requirements"
     if PROCEDURE_RE.search(q):
@@ -475,6 +506,22 @@ THIS REQUEST: the student wants a DRAFT LETTER (or email).
 - Mention only attachments that the SOURCE says are required.
 - After the letter, add one line saying where to submit it, only if the SOURCE
   says so.""",
+
+    "calendar": """
+THIS QUESTION: the student wants a DATE or SCHEDULE from the academic calendar.
+
+- The SOURCE lines come from the official USTP Academic Calendar AY 2026-2027.
+  Each line names its level and term in brackets, for example
+  (Undergraduate, 1st Semester).
+- Give the exact date or date range, with the year, in the first sentence.
+- Unless the student says they are a graduate student, answer for the
+  Undergraduate level and say so briefly. If the Graduate dates differ,
+  mention them in one extra sentence.
+- If several lines match (for example early enrollment and the regular
+  enrollment period), list each one on its own line with its date.
+- Compare with today's date: say if a date has already passed or how soon it
+  is. Never calculate dates that are not in the SOURCE.
+- Do not explain procedures unless asked.""",
 
     "general": """
 THIS QUESTION: the student asked about one specific detail.
@@ -956,11 +1003,31 @@ def ask_question(question, history=None):
 
     question_embedding = create_embedding(expand_abbreviations(embed_text))
 
-    results = collection.query(
-        query_embeddings=[question_embedding],
-        n_results=min(CANDIDATES, total),
-        include=["documents", "metadatas", "distances"]
-    )
+    def run_query(where=None):
+        kwargs = {
+            "query_embeddings": [question_embedding],
+            "n_results": min(CANDIDATES, total),
+            "include": ["documents", "metadatas", "distances"],
+        }
+
+        if where:
+            kwargs["where"] = where
+
+        return collection.query(**kwargs)
+
+    results = None
+
+    if intent == "calendar":
+        # Only look inside the academic calendar.
+        results = run_query({"source_key": CALENDAR_SOURCE_KEY})
+
+        if not results.get("documents", [[]])[0]:
+            # Calendar not ingested yet: fall back to a normal search.
+            intent = "general"
+            results = None
+
+    if results is None:
+        results = run_query()
 
     candidates = []
 
@@ -1015,11 +1082,19 @@ def ask_question(question, history=None):
     ):
         return _reply(OUT_OF_SCOPE_REPLY)
 
-    kept, skipped, topic_pattern = select_passages(
-        topic_question,
-        candidates,
-        intent
-    )
+    if intent == "calendar":
+        # Calendar lines are short, self-contained sentences, so the closest
+        # ones are used directly (no topic filter).
+        limit = MAX_PASSAGES["calendar"]
+        kept = candidates[:limit]
+        skipped = candidates[limit:]
+        topic_pattern = None
+    else:
+        kept, skipped, topic_pattern = select_passages(
+            topic_question,
+            candidates,
+            intent
+        )
 
     calendar_only = False
 
